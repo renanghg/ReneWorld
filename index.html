@@ -1,0 +1,2724 @@
+<meta name='viewport' content='width=device-width, initial-scale=1'/><!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🍄 Super Gabriel Bros</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #1a0a2e;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Press Start 2P', monospace;
+    overflow: hidden;
+  }
+
+  /* Starfield */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      radial-gradient(1px 1px at 10% 15%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 25% 60%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 50% 10%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 70% 40%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 85% 75%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 40% 85%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 90% 20%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 15% 90%, #fff 0%, transparent 100%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  #ui {
+    display: flex;
+    justify-content: space-between;
+    width: 800px;
+    max-width: 98vw;
+    padding: 8px 12px;
+    color: #fff;
+    font-size: 9px;
+    letter-spacing: 1px;
+    position: relative;
+    z-index: 10;
+  }
+
+  #ui span { color: #ffd700; }
+
+  #gameContainer {
+    position: relative;
+    width: 800px;
+    max-width: 98vw;
+    height: 420px;
+    border: 4px solid #e8a020;
+    box-shadow: 0 0 0 4px #7a3b00, 0 0 40px #e8a02088, 0 0 0 8px #e8a020;
+    overflow: hidden;
+    background: #5c94fc;
+    z-index: 10;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+  }
+
+  #controls {
+    color: #aaa;
+    font-size: 7px;
+    margin-top: 10px;
+    letter-spacing: 1px;
+    text-align: center;
+    z-index: 10;
+    line-height: 2;
+  }
+
+  #controls span { color: #ffd700; }
+
+  #overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.75);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    gap: 20px;
+  }
+
+  #overlay h1 {
+    color: #ffd700;
+    font-size: 22px;
+    text-shadow: 3px 3px #7a3b00, 0 0 20px #ffd700;
+    animation: pulse 1s infinite alternate;
+  }
+
+  #overlay p { color: #fff; font-size: 9px; line-height: 2.5; text-align: center; }
+
+  #overlay button {
+    background: #e8a020;
+    border: none;
+    color: #1a0a2e;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 10px;
+    padding: 12px 24px;
+    cursor: pointer;
+    box-shadow: 4px 4px #7a3b00;
+    transition: transform 0.1s;
+    letter-spacing: 1px;
+  }
+
+  #overlay button:hover { transform: translate(2px, 2px); box-shadow: 2px 2px #7a3b00; }
+
+  @keyframes pulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.05); }
+  }
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <div>SCORE: <span id="scoreVal">0</span></div>
+  <div>COINS: <span id="coinsVal">0</span></div>
+  <div>LIVES: <span id="livesVal">❤️❤️❤️</span></div>
+  <div>TIME: <span id="timeVal">300</span></div>
+</div>
+
+<div id="gameContainer">
+  <canvas id="c" width="800" height="420"></canvas>
+  <div id="overlay">
+    <h1>🍄 SUPER GABRIEL BROS</h1>
+    <p>← → para mover<br>↑ o ESPACIO para saltar<br>Colecta monedas y evita enemigos</p>
+    <button id="startBtn">▶ INICIAR JUEGO</button>
+  </div>
+</div>
+
+<div id="controls">
+  <span>← →</span> MOVER &nbsp;|&nbsp; <span>↑ / ESPACIO</span> SALTAR &nbsp;|&nbsp; <span>P</span> PAUSA
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = 800, H = 420;
+
+// ───── STATE ─────
+let keys = {}, score = 0, coins = 0, lives = 3, timeLeft = 300, paused = false, gameOver = false, won = false;
+let timerInterval, animFrame;
+
+// ───── CAMERA ─────
+let camX = 0;
+const WORLD_W = 3200;
+
+// ───── COLORS (pixel palette) ─────
+const C = {
+  sky: '#5c94fc',
+  ground: '#e07020',
+  groundTop: '#00a800',
+  groundDark: '#8b4000',
+  brick: '#c84000',
+  brickLight: '#e85000',
+  qBlock: '#e8a020',
+  qBlockShin: '#ffd700',
+  pipe: '#00a800',
+  pipeDark: '#006000',
+  pipeLight: '#00cc00',
+  coin: '#ffd700',
+  coinShine: '#fff8b0',
+  player: '#e03000',
+  playerSkin: '#fdc8a0',
+  playerOveralls: '#2038ec',
+  enemy: '#cc2200',
+  enemyFeet: '#882200',
+  cloud: '#fff',
+  cloudShadow: '#d0d8ff',
+  star: '#ffd700',
+};
+
+// ───── WORLD LAYOUT ─────
+// Ground tiles (each 40px wide, 40px tall)
+const TILE = 40;
+const groundY = H - 80;
+
+function buildWorld() {
+  const platforms = [];
+  const groundTiles = [];
+  const pipes = [];
+  const questionBlocks = [];
+  const coinsArr = [];
+  const enemies = [];
+
+  // Ground - with gaps
+  const gaps = [{start: 600, end: 680}, {start: 1200, end: 1280}, {start: 1900, end: 2000}, {start: 2600, end: 2700}];
+  for (let x = 0; x < WORLD_W; x += TILE) {
+    const inGap = gaps.some(g => x >= g.start && x < g.end);
+    if (!inGap) {
+      groundTiles.push({x, y: groundY, w: TILE, h: H - groundY});
+    }
+  }
+
+  // Platforms
+  const pDefs = [
+    {x:280, y:220, w:120},{x:460, y:170, w:80},{x:700, y:200, w:120},
+    {x:900, y:150, w:160},{x:1100, y:220, w:80},{x:1350, y:180, w:120},
+    {x:1550, y:140, w:80},{x:1700, y:200, w:120},{x:2100, y:170, w:160},
+    {x:2350, y:130, w:80},{x:2500, y:200, w:120},{x:2800, y:160, w:120},
+    {x:3000, y:120, w:160},{x:3100, y:200, w:80},
+  ];
+  pDefs.forEach(p => platforms.push({...p, h: TILE/2}));
+
+  // Pipes
+  const pipeDefs = [{x:480, h:80},{x:800, h:100},{x:1440, h:80},{x:2200, h:120},{x:2900, h:80}];
+  pipeDefs.forEach(p => pipes.push({x:p.x, y:groundY - p.h, w:60, h:p.h + 5}));
+
+  // Question blocks
+  const qDefs = [{x:300,y:200},{x:500,y:150},{x:920,y:130},{x:1120,y:200},{x:1560,y:120},{x:2120,y:150},{x:2520,y:180},{x:3020,y:100}];
+  qDefs.forEach(q => questionBlocks.push({x:q.x, y:q.y, w:TILE, h:TILE, hit:false, animT:0}));
+
+  // Coins on platforms
+  pDefs.forEach(p => {
+    for (let i = 0; i < Math.floor(p.w / 30); i++) {
+      coinsArr.push({x: p.x + 15 + i*30, y: p.y - 30, r: 10, collected: false, animT: Math.random()*Math.PI*2});
+    }
+  });
+  // Coins scattered
+  [[200,groundY-30],[350,groundY-30],[750,groundY-30],[1050,groundY-30],[1600,groundY-30],[1800,groundY-30],[2300,groundY-30],[2750,groundY-30],[3050,groundY-30]].forEach(([x,y])=>{
+    coinsArr.push({x,y,r:10,collected:false,animT:Math.random()*Math.PI*2});
+  });
+
+  // Enemies (Goombas)
+  const eDefs = [{x:400},{x:750},{x:1000},{x:1300},{x:1650},{x:2050},{x:2400},{x:2750},{x:3050}];
+  eDefs.forEach(e => enemies.push({
+    x:e.x, y:groundY - 36, w:34, h:36,
+    vx: -1.2, vy:0, alive:true, squished:false, squishT:0, animT:0
+  }));
+
+  return {groundTiles, platforms, pipes, questionBlocks, coinsArr, enemies};
+}
+
+let world = buildWorld();
+
+// ───── PLAYER ─────
+function makePlayer() {
+  return {
+    x: 80, y: groundY - 56,
+    w: 32, h: 56,
+    vx: 0, vy: 0,
+    onGround: false,
+    facing: 1,
+    animT: 0,
+    walkFrame: 0,
+    invincible: 0,
+  };
+}
+let player = makePlayer();
+
+// ───── PHYSICS ─────
+const GRAVITY = 0.55;
+const JUMP_FORCE = -13;
+const SPEED = 4;
+
+function rectOverlap(a, b) {
+  return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+}
+
+function update(dt) {
+  if (paused || gameOver) return;
+
+  // Player horizontal
+  if (keys['ArrowLeft'] || keys['a']) { player.vx = -SPEED; player.facing = -1; }
+  else if (keys['ArrowRight'] || keys['d']) { player.vx = SPEED; player.facing = 1; }
+  else player.vx *= 0.8;
+
+  // Jump
+  if ((keys['ArrowUp'] || keys[' '] || keys['w']) && player.onGround) {
+    player.vy = JUMP_FORCE;
+    player.onGround = false;
+    playSound('jump');
+  }
+
+  player.vy += GRAVITY;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  player.animT += 0.1;
+  if (Math.abs(player.vx) > 0.5) player.walkFrame = Math.floor(player.animT * 6) % 2;
+
+  // World bounds
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > WORLD_W) player.x = WORLD_W - player.w;
+
+  player.onGround = false;
+
+  // Ground collision
+  world.groundTiles.forEach(g => {
+    if (rectOverlap(player, g)) {
+      if (player.vy >= 0 && player.y + player.h <= g.y + player.vy + 2) {
+        player.y = g.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      }
+    }
+  });
+
+  // Platform collision
+  world.platforms.forEach(p => {
+    if (rectOverlap(player, p)) {
+      if (player.vy > 0 && player.y + player.h - player.vy <= p.y + 4) {
+        player.y = p.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      }
+    }
+  });
+
+  // Pipe collision
+  world.pipes.forEach(p => {
+    if (rectOverlap(player, p)) {
+      // Top
+      if (player.vy > 0 && player.y + player.h - player.vy <= p.y + 6) {
+        player.y = p.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      } else {
+        // Side
+        if (player.x + player.w > p.x && player.x < p.x) player.x = p.x - player.w;
+        else if (player.x < p.x + p.w && player.x + player.w > p.x + p.w) player.x = p.x + p.w;
+      }
+    }
+  });
+
+  // Question block collision
+  world.questionBlocks.forEach(q => {
+    if (!q.hit && rectOverlap(player, q)) {
+      if (player.vy < 0 && player.y > q.y) {
+        // Hit from below
+        q.hit = true;
+        q.animT = 8;
+        score += 100;
+        coins++;
+        playSound('coin');
+        updateUI();
+      } else if (player.vy > 0 && player.y + player.h - player.vy <= q.y + 4) {
+        player.y = q.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      } else {
+        if (player.x + player.w > q.x && player.x < q.x) player.x = q.x - player.w;
+        else if (player.x < q.x + q.w && player.x + player.w > q.x + q.w) player.x = q.x + q.w;
+      }
+    }
+    if (q.animT > 0) q.animT -= 1;
+  });
+
+  // Coins
+  world.coinsArr.forEach(c => {
+    if (!c.collected) {
+      c.animT += 0.05;
+      const pb = {x: player.x, y: player.y, w: player.w, h: player.h};
+      const cb = {x: c.x - c.r, y: c.y - c.r, w: c.r*2, h: c.r*2};
+      if (rectOverlap(pb, cb)) {
+        c.collected = true;
+        coins++;
+        score += 50;
+        playSound('coin');
+        updateUI();
+      }
+    }
+  });
+
+  // Enemies
+  world.enemies.forEach(e => {
+    if (!e.alive) return;
+    e.animT += 0.1;
+    if (e.squished) { e.squishT--; if (e.squishT <= 0) e.alive = false; return; }
+
+    e.vy += GRAVITY;
+    e.x += e.vx;
+    e.y += e.vy;
+
+    // Enemy ground
+    world.groundTiles.forEach(g => {
+      if (rectOverlap(e, g)) {
+        if (e.vy >= 0) { e.y = g.y - e.h; e.vy = 0; }
+      }
+    });
+    world.platforms.forEach(p => {
+      if (rectOverlap(e, p)) {
+        if (e.vy > 0) { e.y = p.y - e.h; e.vy = 0; }
+      }
+    });
+
+    // Bounce off world edges & other enemies
+    if (e.x < 0 || e.x + e.w > WORLD_W) e.vx *= -1;
+    world.pipes.forEach(p => { if (rectOverlap(e, p)) e.vx *= -1; });
+
+    // If falls into gap
+    if (e.y > H + 50) e.alive = false;
+
+    // Player vs enemy
+    if (player.invincible <= 0 && e.alive && !e.squished && rectOverlap(player, {x:e.x,y:e.y,w:e.w,h:e.h})) {
+      if (player.vy > 0 && player.y + player.h < e.y + e.h * 0.6) {
+        // Stomped
+        e.squished = true;
+        e.squishT = 20;
+        player.vy = -8;
+        score += 200;
+        playSound('stomp');
+        updateUI();
+      } else {
+        // Hit by enemy
+        loseLife();
+      }
+    }
+  });
+
+  // Fall off world
+  if (player.y > H + 60) loseLife();
+
+  // Camera
+  camX = Math.max(0, Math.min(player.x - W/3, WORLD_W - W));
+
+  // Win condition (reach end flag area)
+  if (player.x > WORLD_W - 120) {
+    triggerWin();
+  }
+}
+
+function loseLife() {
+  if (player.invincible > 0) return;
+  lives--;
+  player.invincible = 120;
+  playSound('death');
+  updateUI();
+  if (lives <= 0) {
+    triggerGameOver();
+  } else {
+    // Respawn
+    player.x = Math.max(80, camX + 80);
+    player.y = groundY - 56;
+    player.vx = 0;
+    player.vy = 0;
+  }
+}
+
+function triggerGameOver() {
+  gameOver = true;
+  clearInterval(timerInterval);
+  showOverlay('GAME OVER', '¡Inténtalo de nuevo!', 'REINICIAR');
+}
+
+function triggerWin() {
+  gameOver = true;
+  clearInterval(timerInterval);
+  score += timeLeft * 10;
+  updateUI();
+  showOverlay('¡GANASTE! 🎉', `PUNTAJE FINAL: ${score}`, 'JUGAR DE NUEVO');
+}
+
+// ───── DRAWING ─────
+function drawRect(x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x - camX, y, w, h);
+}
+
+function drawGround(g) {
+  // Main body
+  drawRect(g.x, g.y + 8, g.w, g.h - 8, C.ground);
+  // Top strip (grass)
+  drawRect(g.x, g.y, g.w, 8, C.groundTop);
+  // Dark seams
+  ctx.fillStyle = C.groundDark;
+  for (let i = 1; i < 3; i++) {
+    ctx.fillRect(g.x - camX, g.y + 8 + i * 20, g.w, 2);
+  }
+}
+
+function drawPlatform(p) {
+  drawRect(p.x, p.y, p.w, p.h, C.brick);
+  drawRect(p.x, p.y, p.w, 4, C.brickLight);
+  ctx.fillStyle = C.groundDark;
+  for (let i = 0; i < p.w; i += 20) {
+    ctx.fillRect(p.x + i - camX, p.y, 2, p.h);
+  }
+}
+
+function drawPipe(p) {
+  // Body
+  drawRect(p.x + 4, p.y + 16, p.w - 8, p.h - 16, C.pipeDark);
+  drawRect(p.x + 6, p.y + 16, 8, p.h - 16, C.pipeLight);
+  // Head
+  drawRect(p.x, p.y, p.w, 18, C.pipe);
+  drawRect(p.x + 2, p.y, 10, 18, C.pipeLight);
+  drawRect(p.x, p.y + 14, p.w, 4, C.pipeDark);
+}
+
+function drawQuestionBlock(q) {
+  const bounce = q.animT > 0 ? -Math.sin((8 - q.animT) / 8 * Math.PI) * 8 : 0;
+  const color = q.hit ? '#888' : C.qBlock;
+  const shine = q.hit ? '#aaa' : C.qBlockShin;
+  drawRect(q.x, q.y + bounce, q.w, q.h, color);
+  drawRect(q.x + 2, q.y + bounce + 2, q.w - 4, 6, shine);
+  // ? symbol
+  ctx.fillStyle = q.hit ? '#666' : '#7a3b00';
+  ctx.font = 'bold 18px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(q.hit ? '·' : '?', q.x - camX + q.w/2, q.y + bounce + q.h - 10);
+}
+
+function drawCoin(c) {
+  if (c.collected) return;
+  const squish = Math.abs(Math.sin(c.animT)) * 0.5 + 0.5;
+  ctx.save();
+  ctx.translate(c.x - camX, c.y);
+  ctx.scale(squish, 1);
+  ctx.beginPath();
+  ctx.arc(0, 0, c.r, 0, Math.PI * 2);
+  ctx.fillStyle = C.coin;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-2, -2, c.r * 0.4, 0, Math.PI * 2);
+  ctx.fillStyle = C.coinShine;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawEnemy(e) {
+  if (!e.alive) return;
+  const bx = e.x - camX, by = e.y;
+  const h = e.squished ? 14 : e.h;
+  const bodyY = e.squished ? e.y + e.h - 14 : e.y;
+
+  // Body
+  ctx.fillStyle = C.enemy;
+  ctx.fillRect(bx + 4, bodyY, e.w - 8, h * 0.6);
+  // Head (rounded top)
+  ctx.beginPath();
+  ctx.arc(bx + e.w/2, bodyY + 6, (e.w - 8)/2, Math.PI, 0);
+  ctx.fill();
+
+  if (!e.squished) {
+    // Eyes
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(bx + 6, by + 6, 7, 7);
+    ctx.fillRect(bx + e.w - 13, by + 6, 7, 7);
+    ctx.fillStyle = '#000';
+    const eyeDir = e.vx < 0 ? -1 : 1;
+    ctx.fillRect(bx + 6 + eyeDir, by + 8, 4, 4);
+    ctx.fillRect(bx + e.w - 12 + eyeDir, by + 8, 4, 4);
+    // Feet
+    ctx.fillStyle = C.enemyFeet;
+    const foot = Math.floor(e.animT * 4) % 2;
+    ctx.fillRect(bx + 4 + (foot ? 6 : 0), bodyY + h * 0.6, 10, 10);
+    ctx.fillRect(bx + e.w - 14 + (foot ? 0 : 6), bodyY + h * 0.6, 10, 10);
+  }
+}
+
+function drawPlayer() {
+  const bx = player.x - camX, by = player.y;
+  const flash = player.invincible > 0 && Math.floor(player.invincible / 4) % 2 === 0;
+  if (flash) return;
+
+  ctx.save();
+  if (player.facing === -1) {
+    ctx.translate(bx + player.w, by);
+    ctx.scale(-1, 1);
+    ctx.translate(-bx, -by);
+  }
+
+  // Hat
+  ctx.fillStyle = C.player;
+  ctx.fillRect(bx + 2, by, player.w - 4, 12);
+  ctx.fillRect(bx - 2, by + 8, player.w + 4, 6);
+
+  // Face
+  ctx.fillStyle = C.playerSkin;
+  ctx.fillRect(bx + 2, by + 14, player.w - 4, 16);
+
+  // Mustache
+  ctx.fillStyle = '#5a2000';
+  ctx.fillRect(bx + 4, by + 22, 10, 4);
+  ctx.fillRect(bx + player.w - 14, by + 22, 10, 4);
+
+  // Eye
+  ctx.fillStyle = '#000';
+  ctx.fillRect(bx + player.w - 10, by + 16, 5, 5);
+
+  // Overalls
+  ctx.fillStyle = C.playerOveralls;
+  ctx.fillRect(bx + 4, by + 30, player.w - 8, 16);
+
+  // Shirt
+  ctx.fillStyle = C.player;
+  ctx.fillRect(bx, by + 30, 6, 10);
+  ctx.fillRect(bx + player.w - 6, by + 30, 6, 10);
+
+  // Legs
+  const legOffset = player.onGround && Math.abs(player.vx) > 0.5 ? (player.walkFrame * 5 - 2) : 0;
+  ctx.fillStyle = C.player;
+  ctx.fillRect(bx + 2, by + 46, 12, 10 + Math.abs(legOffset));
+  ctx.fillRect(bx + player.w - 14, by + 46, 12, 10 - Math.abs(legOffset));
+
+  // Shoes
+  ctx.fillStyle = '#3a1a00';
+  ctx.fillRect(bx, by + 52, 14, 6);
+  ctx.fillRect(bx + player.w - 14, by + 52, 14, 6);
+
+  ctx.restore();
+}
+
+function drawClouds() {
+  // Simple decorative clouds (fixed in sky)
+  [[100,40],[350,70],[600,30],[900,60],[1200,45],[1500,65],[1800,35],[2100,55],[2400,40],[2700,60],[3000,45]].forEach(([wx, wy]) => {
+    const sx = wx - camX;
+    if (sx < -120 || sx > W + 120) return;
+    ctx.fillStyle = C.cloudShadow;
+    ctx.beginPath(); ctx.arc(sx + 5, wy + 5, 28, Math.PI, 0); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx + 55, wy + 5, 20, Math.PI, 0); ctx.fill();
+    ctx.fillRect(sx + 5, wy + 5, 75, 18);
+    ctx.fillStyle = C.cloud;
+    ctx.beginPath(); ctx.arc(sx, wy, 28, Math.PI, 0); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx + 50, wy, 20, Math.PI, 0); ctx.fill();
+    ctx.fillRect(sx, wy, 75, 18);
+  });
+}
+
+function drawFlag() {
+  const fx = WORLD_W - 100 - camX;
+  // Pole
+  ctx.fillStyle = '#888';
+  ctx.fillRect(fx, groundY - 160, 6, 160);
+  // Flag
+  ctx.fillStyle = '#00cc00';
+  ctx.beginPath();
+  ctx.moveTo(fx + 6, groundY - 160);
+  ctx.lineTo(fx + 46, groundY - 140);
+  ctx.lineTo(fx + 6, groundY - 120);
+  ctx.fill();
+  // Base
+  ctx.fillStyle = '#666';
+  ctx.fillRect(fx - 10, groundY - 2, 26, 8);
+}
+
+function draw() {
+  // Sky
+  ctx.fillStyle = C.sky;
+  ctx.fillRect(0, 0, W, H);
+
+  drawClouds();
+  world.groundTiles.forEach(drawGround);
+  world.platforms.forEach(drawPlatform);
+  world.pipes.forEach(drawPipe);
+  world.questionBlocks.forEach(drawQuestionBlock);
+  world.coinsArr.forEach(drawCoin);
+  world.enemies.forEach(drawEnemy);
+  drawFlag();
+  drawPlayer();
+
+  if (paused) {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#ffd700';
+    ctx.font = '20px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PAUSA', W/2, H/2);
+  }
+}
+
+// ───── AUDIO (Web Audio) ─────
+let audioCtx;
+function getAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function playSound(type) {
+  try {
+    const ac = getAudio();
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.connect(g); g.connect(ac.destination);
+    const t = ac.currentTime;
+    if (type === 'jump') {
+      o.type = 'square'; o.frequency.setValueAtTime(300, t); o.frequency.linearRampToValueAtTime(600, t + 0.1);
+      g.gain.setValueAtTime(0.15, t); g.gain.linearRampToValueAtTime(0, t + 0.15);
+      o.start(t); o.stop(t + 0.15);
+    } else if (type === 'coin') {
+      o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.setValueAtTime(1320, t + 0.08);
+      g.gain.setValueAtTime(0.2, t); g.gain.linearRampToValueAtTime(0, t + 0.2);
+      o.start(t); o.stop(t + 0.2);
+    } else if (type === 'stomp') {
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(200, t); o.frequency.linearRampToValueAtTime(50, t + 0.1);
+      g.gain.setValueAtTime(0.2, t); g.gain.linearRampToValueAtTime(0, t + 0.1);
+      o.start(t); o.stop(t + 0.1);
+    } else if (type === 'death') {
+      o.type = 'square'; o.frequency.setValueAtTime(500, t); o.frequency.linearRampToValueAtTime(100, t + 0.5);
+      g.gain.setValueAtTime(0.15, t); g.gain.linearRampToValueAtTime(0, t + 0.5);
+      o.start(t); o.stop(t + 0.5);
+    }
+  } catch(e) {}
+}
+
+// ───── UI ─────
+function updateUI() {
+  document.getElementById('scoreVal').textContent = score;
+  document.getElementById('coinsVal').textContent = coins;
+  document.getElementById('livesVal').textContent = '❤️'.repeat(Math.max(0, lives));
+  document.getElementById('timeVal').textContent = timeLeft;
+}
+
+function showOverlay(title, msg, btn) {
+  const ov = document.getElementById('overlay');
+  ov.innerHTML = `<h1>${title}</h1><p>${msg}</p><button id="startBtn">${btn}</button>`;
+  ov.style.display = 'flex';
+  document.getElementById('startBtn').onclick = startGame;
+}
+
+// ───── GAME LOOP ─────
+let lastTime = 0;
+function loop(ts) {
+  if (!gameOver) {
+    update(ts - lastTime);
+    draw();
+  }
+  lastTime = ts;
+  animFrame = requestAnimationFrame(loop);
+}
+
+function startGame() {
+  document.getElementById('overlay').style.display = 'none';
+  score = 0; coins = 0; lives = 3; timeLeft = 300; paused = false; gameOver = false;
+  camX = 0;
+  world = buildWorld();
+  player = makePlayer();
+  updateUI();
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if (!paused && !gameOver) {
+      timeLeft--;
+      updateUI();
+      if (timeLeft <= 0) triggerGameOver();
+    }
+  }, 1000);
+  if (animFrame) cancelAnimationFrame(animFrame);
+  lastTime = performance.now();
+  animFrame = requestAnimationFrame(loop);
+}
+
+// ───── INPUT ─────
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === 'p' || e.key === 'P') paused = !paused;
+  if ([' ', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown'].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+// Mobile controls (touch left/right/jump)
+let touchStartX = 0;
+canvas.addEventListener('touchstart', e => {
+  touchStartX = e.touches[0].clientX;
+  const x = e.touches[0].clientX;
+  const w = canvas.clientWidth;
+  if (x < w * 0.35) { keys['ArrowLeft'] = true; keys['ArrowRight'] = false; }
+  else if (x > w * 0.65) { keys['ArrowRight'] = true; keys['ArrowLeft'] = false; }
+  else { keys[' '] = true; setTimeout(() => keys[' '] = false, 50); }
+  e.preventDefault();
+}, {passive: false});
+canvas.addEventListener('touchend', e => {
+  keys['ArrowLeft'] = false; keys['ArrowRight'] = false;
+  e.preventDefault();
+}, {passive: false});
+
+document.getElementById('startBtn').onclick = startGame;
+</script>
+</body>
+</html>
+ },
+  { cmd: 'FXP', desc: 'Price PNR' },
+  { cmd: 'FXA', desc: 'Low fare search' },
+  { cmd: 'FXX', desc: 'Price and store' },
+  { cmd: 'FXB', desc: 'Best buy price' },
+  { cmd: 'TQT', desc: 'Display TST' },
+  { cmd: 'FP', desc: 'Form of payment' },
+  { cmd: 'FV', desc: 'Ticketing carrier' },
+  { cmd: 'FM', desc: 'Commission' },
+
+  // Ticketing
+  { cmd: 'TTP', desc: 'Issue ticket (print)' },
+  { cmd: 'TWD', desc: 'Display ticket' },
+  { cmd: 'TRDC', desc: 'Void/cancel ticket' },
+  { cmd: 'TRF', desc: 'Refund ticket' },
+  { cmd: 'TTC', desc: 'Create manual TST' },
+  { cmd: 'TTK', desc: 'Modify TST' },
+
+  // Seats
+  { cmd: 'SM', desc: 'Seat map' },
+  { cmd: 'ST/R/', desc: 'Request seat' },
+  { cmd: 'ST/A/', desc: 'Assign seat' },
+
+  // SSR/OSI
+  { cmd: 'SR VGML', desc: 'Vegetarian meal SSR' },
+  { cmd: 'SR KSML', desc: 'Kosher meal SSR' },
+  { cmd: 'SR HNML', desc: 'Hindu meal SSR' },
+  { cmd: 'SR MOML', desc: 'Moslem meal SSR' },
+  { cmd: 'SR CHML', desc: 'Child meal SSR' },
+  { cmd: 'SR BLND', desc: 'Blind passenger SSR' },
+  { cmd: 'SR DEAF', desc: 'Deaf passenger SSR' },
+  { cmd: 'SR WCHR', desc: 'Wheelchair (ramp) SSR' },
+  { cmd: 'SR WCHC', desc: 'Wheelchair (cabin) SSR' },
+  { cmd: 'SR WCHS', desc: 'Wheelchair (stairs) SSR' },
+  { cmd: 'SR UMNR', desc: 'Unaccompanied minor SSR' },
+  { cmd: 'SR INFT', desc: 'Infant SSR' },
+  { cmd: 'SR DOCS', desc: 'Passport/visa docs SSR' },
+  { cmd: 'SR FQTV', desc: 'Frequent flyer SSR' },
+  { cmd: 'SR CTCM', desc: 'Mobile contact SSR' },
+  { cmd: 'SR CTCE', desc: 'Email contact SSR' },
+  { cmd: 'OS YY', desc: 'OSI remark' },
+
+  // Hotel
+  { cmd: 'HA', desc: 'Hotel availability' },
+  { cmd: 'HS', desc: 'Sell hotel' },
+  { cmd: 'HI', desc: 'Hotel information' },
+  { cmd: 'HP', desc: 'Hotel pricing' },
+  { cmd: 'HX', desc: 'Cancel hotel segment' },
+
+  // Car
+  { cmd: 'CA', desc: 'Car availability' },
+  { cmd: 'CS', desc: 'Sell car' },
+  { cmd: 'CI', desc: 'Car info' },
+  { cmd: 'CX', desc: 'Cancel car segment' },
+
+  // FFN
+  { cmd: 'FFN', desc: 'Frequent flyer number' },
+  { cmd: 'FFD', desc: 'Display FFN' },
+  { cmd: 'VFFD', desc: 'FFN agreements' },
+
+  // Queues
+  { cmd: 'QC', desc: 'Queue count' },
+  { cmd: 'QD', desc: 'Queue display' },
+  { cmd: 'QE', desc: 'Exit queue' },
+  { cmd: 'QR', desc: 'Remove from queue' },
+  { cmd: 'QP', desc: 'Place PNR in queue' },
+
+  // Decode/Encode
+  { cmd: 'DAN', desc: 'Encode city/airport' },
+  { cmd: 'DAC', desc: 'Decode city/airport' },
+  { cmd: 'DNA', desc: 'Decode/Encode airline' },
+  { cmd: 'DNE', desc: 'Decode/Encode equipment' },
+  { cmd: 'DNC', desc: 'Decode/Encode car company' },
+  { cmd: 'DNH', desc: 'Decode/Encode hotel chain' },
+  { cmd: 'DC', desc: 'Decode/Encode country' },
+  { cmd: 'DNS', desc: 'Decode/Encode state' },
+
+  // AIS/Help
+  { cmd: 'GGAIS', desc: 'AIS index' },
+  { cmd: 'GGAIR', desc: 'Airline information' },
+  { cmd: 'GGHTL', desc: 'Hotel information' },
+  { cmd: 'GGCAR', desc: 'Car rental information' },
+  { cmd: 'GGCOU', desc: 'Country information' },
+  { cmd: 'GGAPT', desc: 'Airport information' },
+  { cmd: 'GGWEA', desc: 'Weather information' },
+  { cmd: 'HE', desc: 'Online help' },
+  { cmd: 'DD', desc: 'Date/time display' },
+  { cmd: 'GG', desc: 'Go-get information' },
+  { cmd: 'MP', desc: 'Previous screen' },
+  { cmd: 'CLS', desc: 'Clear screen' },
+
+  // Remarks
+  { cmd: 'RM', desc: 'Add general remark' },
+  { cmd: 'RIR', desc: 'Add itinerary remark' },
+  { cmd: 'RIP', desc: 'Invoice remark' },
+
+  // Profiles
+  { cmd: 'RTRP', desc: 'Retrieve profile' },
+
+  // Misc
+  { cmd: 'DM', desc: 'Minimum connecting time' },
+  { cmd: 'TGT', desc: 'BSP/IATA info' },
+  { cmd: 'TGBD', desc: 'BSP participating carriers' },
+];
+
+// ============================================================
+// IATA DATABASE
+// ============================================================
+const AIRPORTS = {
+  LIM: 'Lima, Peru (Jorge Chavez)',
+  MIA: 'Miami, Florida, USA',
+  JFK: 'New York JFK, USA',
+  LAX: 'Los Angeles, USA',
+  ORD: 'Chicago O\'Hare, USA',
+  LHR: 'London Heathrow, UK',
+  CDG: 'Paris Charles de Gaulle, France',
+  FRA: 'Frankfurt, Germany',
+  AMS: 'Amsterdam Schiphol, Netherlands',
+  MAD: 'Madrid Barajas, Spain',
+  BCN: 'Barcelona El Prat, Spain',
+  BOG: 'Bogota El Dorado, Colombia',
+  GRU: 'São Paulo Guarulhos, Brazil',
+  EZE: 'Buenos Aires Ezeiza, Argentina',
+  SCL: 'Santiago Arturo Merino, Chile',
+  GYE: 'Guayaquil, Ecuador',
+  UIO: 'Quito, Ecuador',
+  CUZ: 'Cusco, Peru',
+  AQP: 'Arequipa, Peru',
+  MEX: 'Mexico City Juarez, Mexico',
+  CUN: 'Cancun, Mexico',
+  DXB: 'Dubai, UAE',
+  DOH: 'Doha, Qatar',
+  SIN: 'Singapore Changi',
+  HKG: 'Hong Kong International',
+  NRT: 'Tokyo Narita, Japan',
+  SYD: 'Sydney Kingsford Smith, Australia',
+  ICN: 'Seoul Incheon, South Korea',
+};
+
+const AIRLINES = {
+  LA: 'LATAM Airlines',
+  AA: 'American Airlines',
+  UA: 'United Airlines',
+  DL: 'Delta Air Lines',
+  BA: 'British Airways',
+  LH: 'Lufthansa',
+  AF: 'Air France',
+  IB: 'Iberia',
+  KL: 'KLM Royal Dutch Airlines',
+  QR: 'Qatar Airways',
+  EK: 'Emirates',
+  AV: 'Avianca',
+  CM: 'Copa Airlines',
+  AM: 'Aeromexico',
+  JJ: 'LATAM Airlines Brasil',
+  KE: 'Korean Air',
+  SQ: 'Singapore Airlines',
+  CX: 'Cathay Pacific',
+  QF: 'Qantas Airways',
+  TK: 'Turkish Airlines',
+  IH: 'Iberia Express',
+  VY: 'Vueling Airlines',
+};
+
+const HOTELS = [
+  { code: 'HH', name: 'Hilton Hotels', prop: 'LIMA MIRAFLORES HILTON', stars: 5, rate: 189, room: 'STANDARD KING DBL' },
+  { code: 'MC', name: 'Marriott', prop: 'LIMA MARRIOTT HOTEL', stars: 5, rate: 220, room: 'DELUXE ROOM' },
+  { code: 'SI', name: 'Sheraton', prop: 'SHERATON LIMA HOTEL', stars: 5, rate: 175, room: 'CLASSIC ROOM' },
+  { code: 'IC', name: 'InterContinental', prop: 'INTERCONTINENTAL LIMA', stars: 5, rate: 210, room: 'CLUB ROOM' },
+  { code: 'RT', name: 'Radisson', prop: 'RADISSON DECAPOLIS LIMA', stars: 4, rate: 120, room: 'STANDARD DBL' },
+  { code: 'WY', name: 'Wyndham', prop: 'WYNDHAM COSTA DEL SOL', stars: 4, rate: 105, room: 'DELUXE ROOM' },
+];
+
+const CARS = [
+  { company: 'ZE', name: 'Hertz', type: 'ECAR', desc: 'Economy (Yaris or sim)', rate: 35 },
+  { company: 'ZI', name: 'Avis', type: 'CCAR', desc: 'Compact (Corolla or sim)', rate: 42 },
+  { company: 'ZR', name: 'Dollar', type: 'ICAR', desc: 'Intermediate (Camry or sim)', rate: 55 },
+  { company: 'ZL', name: 'National', type: 'SCAR', desc: 'Standard (Fusion or sim)', rate: 65 },
+  { company: 'ZD', name: 'Budget', type: 'FCAR', desc: 'Full size (Chevy or sim)', rate: 72 },
+  { company: 'ZT', name: 'Enterprise', type: 'PCAR', desc: 'Premium (BMW 3 or sim)', rate: 95 },
+];
+
+// ============================================================
+// SCREEN HELPERS
+// ============================================================
+const screen = document.getElementById('screen');
+
+function print(text, cls='response') {
+  const div = document.createElement('div');
+  div.className = 'line ' + cls;
+  div.textContent = text;
+  screen.appendChild(div);
+}
+
+function println(lines, cls='response') {
+  if (Array.isArray(lines)) lines.forEach(l => print(l, cls));
+  else print(lines, cls);
+}
+
+function printLines(arr) {
+  arr.forEach(([text, cls]) => print(text, cls || 'response'));
+}
+
+function sep(char='-', len=78) {
+  print(char.repeat(len), 'separator');
+}
+
+function blank() { print('', 'dim'); }
+
+function scrollBottom() {
+  screen.scrollTop = screen.scrollHeight;
+}
+
+// ============================================================
+// DATE/TIME HELPERS
+// ============================================================
+function now() { return new Date(); }
+
+function fmtDate(d) {
+  const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  return String(d.getDate()).padStart(2,'0') + months[d.getMonth()] + String(d.getFullYear()).slice(2);
+}
+
+function fmtTime(d) {
+  return String(d.getHours()).padStart(2,'0') + String(d.getMinutes()).padStart(2,'0');
+}
+
+function todayStr() { return fmtDate(now()); }
+function todayFull() {
+  const d = now();
+  const days = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+  return days[d.getDay()] + ' ' + fmtDate(d) + ' ' + fmtTime(d) + ' LT';
+}
+
+function parseDate(str) {
+  // e.g. "15JUN" -> Date
+  const months = { JAN:0,FEB:1,MAR:2,APR:3,MAY:4,JUN:5,JUL:6,AUG:7,SEP:8,OCT:9,NOV:10,DEC:11 };
+  const m = str.match(/^(\d{1,2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2,4})?$/i);
+  if (!m) return null;
+  const yr = m[3] ? (m[3].length===2 ? 2000+parseInt(m[3]) : parseInt(m[3])) : now().getFullYear();
+  return new Date(yr, months[m[2].toUpperCase()], parseInt(m[1]));
+}
+
+// ============================================================
+// PNR HELPERS
+// ============================================================
+function genPNRCode() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  return Array.from({length:6}, () => chars[Math.floor(Math.random()*chars.length)]).join('');
+}
+
+function getPNR() {
+  if (!state.currentPNR) {
+    state.currentPNR = {
+      locator: null, names: [], segments: [], phones: [],
+      emails: [], ticketing: null, receivedFrom: null,
+      remarks: [], ssrs: [], osis: [], seats: [], ffn: [],
+      hotels: [], cars: [], tst: null, fp: null, commission: null,
+    };
+  }
+  return state.currentPNR;
+}
+
+function hasPNR() {
+  const p = state.currentPNR;
+  return p && (p.names.length > 0 || p.segments.length > 0);
+}
+
+function displayPNR(pnr) {
+  if (!pnr) { print('NO ACTIVE PNR', 'error'); return; }
+  blank();
+  const loc = pnr.locator || '------';
+  print('--- PNR: ' + loc + ' ---', 'header-line');
+  sep();
+
+  if (pnr.names.length) {
+    print('PASSENGER(S):', 'header-line');
+    pnr.names.forEach((n, i) => print(` ${i+1}. ${n.raw}`, 'white'));
+  }
+
+  if (pnr.segments.length) {
+    blank();
+    print('AIR ITINERARY:', 'header-line');
+    pnr.segments.forEach((s, i) => {
+      print(` ${i+1} ${s.airline}${String(s.flightNum).padStart(4,' ')} ${s.class} ${s.date} ${s.orig}${s.dest} ${s.status.padEnd(4,' ')} ${s.dep}-${s.arr} ${s.aircraft || 'E90'}`, 'white');
+    });
+  }
+
+  if (pnr.hotels.length) {
+    blank(); print('HOTEL:', 'header-line');
+    pnr.hotels.forEach((h, i) => print(` ${pnr.segments.length+i+1} HTL ${h.chain} ${h.city} ${h.checkin}-${h.checkout} ${h.room} ${h.status}`, 'white'));
+  }
+
+  if (pnr.cars.length) {
+    blank(); print('CAR:', 'header-line');
+    pnr.cars.forEach((c, i) => print(` ${pnr.segments.length+pnr.hotels.length+i+1} CAR ${c.company} ${c.type} ${c.city} ${c.pickup}-${c.dropoff} ${c.status}`, 'white'));
+  }
+
+  if (pnr.phones.length) {
+    blank(); print('CONTACT:', 'header-line');
+    pnr.phones.forEach(p => print(' AP ' + p, 'white'));
+  }
+  if (pnr.emails.length) pnr.emails.forEach(e => print(' APE-' + e, 'white'));
+
+  if (pnr.ticketing) { blank(); print('TICKETING:  TK ' + pnr.ticketing, 'white'); }
+  if (pnr.receivedFrom) print('REC FROM:   RF ' + pnr.receivedFrom, 'white');
+  if (pnr.fp) print('FORM PMT:   FP ' + pnr.fp, 'white');
+  if (pnr.tst) {
+    blank(); print('FARE QUOTE (TST):', 'header-line');
+    print(` TOTAL: USD ${pnr.tst.total.toFixed(2)}  (BASE: ${pnr.tst.base.toFixed(2)} + TAX: ${pnr.tst.tax.toFixed(2)})`, 'success');
+  }
+
+  if (pnr.ssrs.length) {
+    blank(); print('SSR ELEMENTS:', 'header-line');
+    pnr.ssrs.forEach(s => print(' SSR ' + s, 'white'));
+  }
+  if (pnr.osis.length) {
+    pnr.osis.forEach(o => print(' OSI ' + o, 'white'));
+  }
+  if (pnr.remarks.length) {
+    blank(); print('REMARKS:', 'header-line');
+    pnr.remarks.forEach(r => print(' RM ' + r, 'white'));
+  }
+  if (pnr.seats.length) {
+    blank(); print('SEAT(S):', 'header-line');
+    pnr.seats.forEach(s => print(' ST ' + s, 'white'));
+  }
+
+  sep();
+  scrollBottom();
+}
+
+function updateSidebar() {
+  const p = state.currentPNR;
+  const el = document.getElementById('pnr-display');
+  const sbPnr = document.getElementById('sb-pnr');
+  const indPnr = document.getElementById('ind-pnr');
+  if (!p || (!p.names.length && !p.segments.length)) {
+    el.innerHTML = '<div style="color:#003300;font-size:11px;">No active PNR</div>';
+    sbPnr.textContent = 'NO ACTIVE PNR';
+    indPnr.classList.add('off'); indPnr.classList.remove('indicator');
+    return;
+  }
+  indPnr.classList.remove('off'); indPnr.classList.add('indicator');
+  let html = '';
+  if (p.locator) html += `<div class="pnr-field"><span class="pnr-label">LOC: </span><span class="pnr-value">${p.locator}</span></div>`;
+  if (p.names.length) html += `<div class="pnr-field"><span class="pnr-label">PAX: </span><span class="pnr-value">${p.names.length} PAX</span></div>`;
+  if (p.segments.length) {
+    const s = p.segments[0];
+    html += `<div class="pnr-field"><span class="pnr-label">SEG: </span><span class="pnr-value">${s.orig}-${s.dest}</span></div>`;
+    html += `<div class="pnr-field"><span class="pnr-label">FLT: </span><span class="pnr-value">${s.airline}${s.flightNum}</span></div>`;
+    html += `<div class="pnr-field"><span class="pnr-label">DATE: </span><span class="pnr-value">${s.date}</span></div>`;
+    html += `<div class="pnr-field"><span class="pnr-label">CLS: </span><span class="pnr-value">${s.class}</span></div>`;
+  }
+  if (p.tst) html += `<div class="pnr-field"><span class="pnr-label">FARE: </span><span class="pnr-value">USD ${p.tst.total.toFixed(0)}</span></div>`;
+  el.innerHTML = html;
+  sbPnr.textContent = p.locator ? 'PNR: ' + p.locator : 'UNSAVED PNR';
+}
+
+// ============================================================
+// AVAILABILITY DISPLAY
+// ============================================================
+function genFlights(orig, dest, date, airlines) {
+  const flights = [];
+  const baseAirlines = airlines || ['LA', 'AA', 'DL', 'UA', 'CM', 'AV'];
+  const classes = ['J','C','D','I','W','Y','B','H','K','M','L','V','S','N','Q','O'];
+  let flightNum = 100;
+
+  baseAirlines.slice(0, 6).forEach((al, idx) => {
+    const depHour = 6 + idx * 3;
+    const dur = 2 + Math.floor(Math.random() * 8);
+    const arrHour = (depHour + dur) % 24;
+    const cls = classes.slice(0, 8).map((c, i) => {
+      const avail = Math.random() > 0.3 ? Math.floor(Math.random() * 9) + 1 : 0;
+      return avail > 0 ? `${c}${avail}` : `${c}0`;
+    }).join(' ');
+    flights.push({
+      airline: al,
+      fn: flightNum + idx,
+      orig, dest,
+      dep: String(depHour).padStart(2,'0') + '00',
+      arr: String(arrHour).padStart(2,'0') + '30',
+      cls,
+      equipment: ['320','738','788','77W','E90','319'][idx % 6],
+      stops: idx === 0 ? 0 : Math.random() > 0.7 ? 1 : 0,
+    });
+  });
+  return flights;
+}
+
+function showAvailability(orig, dest, date, cmd='AN') {
+  const origName = AIRPORTS[orig] || orig;
+  const destName = AIRPORTS[dest] || dest;
+  const flights = genFlights(orig, dest, date);
+  state.lastAvail = { orig, dest, date, flights };
+
+  blank();
+  print(`** AMADEUS ${cmd === 'SN' ? 'SCHEDULE' : 'AVAILABILITY'} **   ${date}  ${orig}-${dest}`, 'header-line');
+  print(`${(AIRPORTS[orig]||orig).padEnd(35,' ')} / ${AIRPORTS[dest]||dest}`, 'dim');
+  sep();
+  print(' # AL  FLT  CLS/SEATS AVAIL               DEP   ARR  EQP STP', 'header-line');
+  sep();
+
+  flights.forEach((f, i) => {
+    const stop = f.stops > 0 ? ` (${f.stops}STP)` : '';
+    const line = ` ${i+1} ${f.airline}  ${String(f.fn).padStart(4,' ')}  ${f.cls}  ${f.dep}-${f.arr}  ${f.equipment}${stop}`;
+    print(line, i % 2 === 0 ? 'white' : 'response');
+  });
+
+  sep();
+  print(`${flights.length} FLIGHTS DISPLAYED  |  MN=NEXT DAY  MY=PREV DAY  MP=PREV SCREEN`, 'dim');
+  scrollBottom();
+}
+
+// ============================================================
+// FARE DISPLAY
+// ============================================================
+function showFareQuote(orig, dest, airline) {
+  const origName = AIRPORTS[orig] || orig;
+  const destName = AIRPORTS[dest] || dest;
+  const al = airline || 'YY';
+
+  blank();
+  print(`** FARE QUOTE DISPLAY **   ${orig}-${dest}   DATE: ${todayStr()}`, 'header-line');
+  print(`${al === 'YY' ? 'ALL AIRLINES' : (AIRLINES[al] || al).padEnd(35,' ')}`, 'dim');
+  sep();
+  print(' # BASIS    AL   OW/RT  CUR    AMOUNT  B/FARE    RULE', 'header-line');
+  sep();
+
+  const bases = [
+    { basis:'YLOWRT', ow:false, fare:289.00, rule:'Y15D' },
+    { basis:'BPXOW',  ow:true,  fare:189.00, rule:'B3M' },
+    { basis:'HPXRT',  ow:false, fare:349.00, rule:'H21D' },
+    { basis:'KPXRT',  ow:false, fare:419.00, rule:'K14D' },
+    { basis:'MPXOW',  ow:true,  fare:269.00, rule:'M30D' },
+    { basis:'VPXRT',  ow:false, fare:499.00, rule:'V7D' },
+    { basis:'LFLEX',  ow:false, fare:649.00, rule:'LFX' },
+    { basis:'YBIZRT', ow:false, fare:1289.00,rule:'BIZ' },
+  ];
+
+  bases.forEach((b, i) => {
+    const tax = (b.fare * 0.18).toFixed(2);
+    const total = (b.fare + parseFloat(tax)).toFixed(2);
+    const line = ` ${i+1} ${b.basis.padEnd(8,' ')} ${al.padEnd(4,' ')} ${b.ow?'OW  ':'RT  '} USD ${String(b.fare.toFixed(2)).padStart(8,' ')}  ${b.rule}`;
+    print(line, i%2===0?'white':'response');
+  });
+
+  sep();
+  print('* FARES SUBJECT TO CHANGE WITHOUT NOTICE  *  FQD=DISPLAY  FXP=PRICE PNR', 'dim');
+  state.lastFare = { orig, dest, airline: al, fares: bases };
+  scrollBottom();
+}
+
+// ============================================================
+// HOTEL DISPLAY
+// ============================================================
+function showHotelAvail(city, date) {
+  blank();
+  print(`** HOTEL AVAILABILITY **   ${city}   ${date}`, 'header-line');
+  sep();
+  print(' #  CHAIN  PROPERTY                    STARS  RATE    ROOM TYPE', 'header-line');
+  sep();
+
+  HOTELS.forEach((h, i) => {
+    const star = '★'.repeat(h.stars);
+    print(` ${i+1}  ${h.code}    ${h.prop.padEnd(27,' ')}  ${h.stars}★    USD${h.rate}  ${h.room}`, i%2===0?'white':'response');
+  });
+
+  sep();
+  print('HS[n]=SELL  HI[n]=INFO  HP[n]=PRICING  /LOW=LOWEST RATE', 'dim');
+  state.lastHotel = { city, date, hotels: HOTELS };
+  scrollBottom();
+}
+
+// ============================================================
+// CAR DISPLAY
+// ============================================================
+function showCarAvail(city, date) {
+  blank();
+  print(`** CAR RENTAL AVAILABILITY **   ${city}   ${date}`, 'header-line');
+  sep();
+  print(' #  CO   COMPANY         TYPE   DESCRIPTION              RATE/DAY', 'header-line');
+  sep();
+
+  CARS.forEach((c, i) => {
+    print(` ${i+1}  ${c.company}   ${c.name.padEnd(15,' ')} ${c.type}   ${c.desc.padEnd(25,' ')} USD ${c.rate}`, i%2===0?'white':'response');
+  });
+
+  sep();
+  print('CS[n]=SELL  CI[n]=INFO  /ACRISS=SHOW CODES', 'dim');
+  state.lastCar = { city, date, cars: CARS };
+  scrollBottom();
+}
+
+// ============================================================
+// SEAT MAP
+// ============================================================
+function showSeatMap(segNum) {
+  const pnr = state.currentPNR;
+  const seg = pnr && pnr.segments[segNum-1];
+  const airline = seg ? seg.airline : 'LA';
+  const flight = seg ? seg.airline + seg.flightNum : 'LA705';
+
+  blank();
+  print(`** SEAT MAP **   ${flight}   ${seg ? seg.date : todayStr()}   ${seg ? seg.orig+'-'+seg.dest : ''}`, 'header-line');
+  print('  AIRCRAFT: AIRBUS A320    CABIN: ECONOMY', 'dim');
+  sep();
+  print('    A  B  C     D  E  F', 'header-line');
+  sep('-', 26);
+
+  for (let row = 1; row <= 30; row++) {
+    let rowStr = String(row).padStart(2,' ') + ' ';
+    const seats = ['A','B','C','D','E','F'];
+    seats.forEach((s, idx) => {
+      if (idx === 3) rowStr += '  ';
+      const r = Math.random();
+      if (row <= 5) rowStr += ' X '; // Business taken
+      else if (r < 0.3) rowStr += ' X ';
+      else if (r < 0.35) rowStr += ' . ';
+      else rowStr += ' O ';
+    });
+    if (row === 1) rowStr += '  ← EXIT';
+    if (row === 15) rowStr += '  ← EMERGENCY';
+    if (row === 30) rowStr += '  ← LAST ROW';
+    print(rowStr, row === 11 || row === 12 ? 'warning' : 'response');
+  }
+
+  sep('-', 26);
+  print('O=AVAILABLE  X=OCCUPIED  .=BLOCKED  !=EMERGENCY EXIT', 'dim');
+  print('ST/R/[SEAT] TO REQUEST  |  e.g. ST/R/14A', 'dim');
+  state.lastSeatMap = { seg: segNum };
+  scrollBottom();
+}
+
+// ============================================================
+// COMMAND PROCESSOR
+// ============================================================
+function processCommand(raw) {
+  const input = raw.trim().toUpperCase();
+  if (!input) return;
+
+  // Add to history
+  state.cmdHistory.unshift(raw.trim());
+  if (state.cmdHistory.length > 50) state.cmdHistory.pop();
+  state.histIndex = -1;
+  updateHistoryList();
+
+  // Echo command
+  print('>' + raw.trim(), 'cmd');
+
+  if (input === 'CLS' || input === 'CLEAR') {
+    screen.innerHTML = '';
+    printWelcome();
+    return;
+  }
+
+  // Sign-In / Sign-Out
+  if (/^JI/.test(input)) { handleSignIn(input); return; }
+  if (/^JO/.test(input)) { handleSignOut(input); return; }
+  if (/^JD$/.test(input)) { handleWorkAreaStatus(); return; }
+  if (/^JM([A-F])$/.test(input)) { switchArea(input.slice(2)); return; }
+  if (/^JJ/.test(input)) { handleTrainingSignIn(input); return; }
+
+  // Availability / Schedule / Timetable
+  if (/^(AN|AD|AA|AE|SN|SD|SA|SE|TN|TD|TA|TE)/.test(input)) { handleAvailability(input); return; }
+  if (/^MN$/.test(input)) { handleNextDay(); return; }
+  if (/^MY$/.test(input)) { handlePrevDay(); return; }
+  if (/^MP/.test(input)) { handleMP(input); return; }
+  if (/^DO(\d*)$/.test(input)) { handleFlightInfo(input); return; }
+  if (/^AC/.test(input)) { handleAvailChange(input); return; }
+
+  // PNR Name
+  if (/^NM/.test(input)) { handleName(input); return; }
+
+  // Sell segment
+  if (/^SS/.test(input)) { handleSell(input); return; }
+  if (/^SO/.test(input)) { handleOpenSeg(input); return; }
+  if (/^SI\s*ARNK$/.test(input)) { handleARNK(); return; }
+
+  // Contact
+  if (/^AP/.test(input)) { handleContact(input); return; }
+
+  // Ticketing TL
+  if (/^TKOK$/.test(input)) { handleTKOK(); return; }
+  if (/^TKTL/.test(input)) { handleTKTL(input); return; }
+  if (/^TKXL/.test(input)) { handleTKXL(input); return; }
+
+  // Received From
+  if (/^RF/.test(input)) { handleRF(input); return; }
+
+  // End Transaction
+  if (/^ET(K?)$/.test(input)) { handleET(input); return; }
+  if (/^ER(K?)$/.test(input)) { handleER(input); return; }
+  if (/^XI$/.test(input)) { handleXI(); return; }
+
+  // Retrieve
+  if (/^RT/.test(input)) { handleRT(input); return; }
+
+  // Fares
+  if (/^FQD/.test(input)) { handleFQD(input); return; }
+  if (/^FXP$/.test(input)) { handleFXP(); return; }
+  if (/^FXA$/.test(input)) { handleFXA(); return; }
+  if (/^FXX$/.test(input)) { handleFXX(); return; }
+  if (/^FXB$/.test(input)) { handleFXB(); return; }
+  if (/^TQT$/.test(input)) { handleTQT(); return; }
+  if (/^FP/.test(input)) { handleFP(input); return; }
+  if (/^FV/.test(input)) { handleFV(input); return; }
+  if (/^FM/.test(input)) { handleFM(input); return; }
+
+  // Ticketing
+  if (/^TTP$/.test(input)) { handleTTP(); return; }
+  if (/^TWD$/.test(input)) { handleTWD(); return; }
+  if (/^TRDC/.test(input)) { handleTRDC(input); return; }
+  if (/^TRF$/.test(input)) { handleTRF(); return; }
+  if (/^TTC/.test(input)) { handleTTC(input); return; }
+  if (/^TTK/.test(input)) { handleTTK(input); return; }
+
+  // Hotel
+  if (/^HA/.test(input)) { handleHotelAvail(input); return; }
+  if (/^HS\d+$/.test(input)) { handleHotelSell(input); return; }
+  if (/^HI\d+$/.test(input)) { handleHotelInfo(input); return; }
+  if (/^HP\d+$/.test(input)) { handleHotelPrice(input); return; }
+  if (/^HX\d*$/.test(input)) { handleHotelCancel(input); return; }
+
+  // Car
+  if (/^CA/.test(input)) { handleCarAvail(input); return; }
+  if (/^CS\d+$/.test(input)) { handleCarSell(input); return; }
+  if (/^CI\d+$/.test(input)) { handleCarInfo(input); return; }
+  if (/^CX\d*$/.test(input)) { handleCarCancel(input); return; }
+
+  // Seats
+  if (/^SM\d*$/.test(input)) { handleSeatMap(input); return; }
+  if (/^ST\//.test(input)) { handleSeat(input); return; }
+
+  // SSR / OSI
+  if (/^SR\s+/.test(input) || /^SRVGML|^SRKSML|^SRMOML|^SRHNML|^SRCHML|^SRBLND|^SRDEAF|^SRWCHR|^SRWCHC|^SRWCHS|^SRUMNR|^SRINFT|^SRDOCS|^SRFQTV|^SRCTCM|^SRCTCE/.test(input)) { handleSSR(input); return; }
+  if (/^OS\s/.test(input)) { handleOSI(input); return; }
+
+  // FFN
+  if (/^FFN/.test(input)) { handleFFN(input); return; }
+  if (/^FFD/.test(input)) { handleFFD(input); return; }
+  if (/^VFFD$/.test(input)) { handleVFFD(); return; }
+
+  // Queues
+  if (/^QC$/.test(input)) { handleQC(); return; }
+  if (/^QD/.test(input)) { handleQD(input); return; }
+  if (/^QE$/.test(input)) { handleQE(); return; }
+  if (/^QR$/.test(input)) { handleQR(); return; }
+  if (/^QP/.test(input)) { handleQP(input); return; }
+
+  // Decode/Encode
+  if (/^DAN/.test(input)) { handleDAN(input); return; }
+  if (/^DAC/.test(input)) { handleDAC(input); return; }
+  if (/^DNA/.test(input)) { handleDNA(input); return; }
+  if (/^DNE/.test(input)) { handleDNE(input); return; }
+  if (/^DNC/.test(input)) { handleDNC(input); return; }
+  if (/^DNH/.test(input)) { handleDNH(input); return; }
+  if (/^DC/.test(input)) { handleDC(input); return; }
+  if (/^DNS/.test(input)) { handleDNS(input); return; }
+
+  // AIS / Info
+  if (/^GG/.test(input)) { handleGG(input); return; }
+  if (/^HE/.test(input)) { handleHE(input); return; }
+  if (/^DD/.test(input)) { handleDD(input); return; }
+  if (/^DM/.test(input)) { handleDM(input); return; }
+  if (/^GD$/.test(input)) { handleGD(); return; }
+  if (/^GN/.test(input)) { handleGN(input); return; }
+
+  // Remarks
+  if (/^RM\s/.test(input) || /^RM$/.test(input)) { handleRM(input); return; }
+  if (/^RIR/.test(input)) { handleRIR(input); return; }
+
+  // XE (cancel element)
+  if (/^XE\d/.test(input)) { handleXE(input); return; }
+
+  // Misc
+  if (/^TGBD/.test(input)) { handleTGBD(input); return; }
+  if (/^TG/.test(input)) { handleTG(input); return; }
+
+  // Unknown
+  print('ENTRY NOT ALLOWED -OR- COMMAND NOT RECOGNIZED', 'error');
+  print('TYPE HE [COMMAND] FOR HELP  |  E.G.: HE AN', 'dim');
+  scrollBottom();
+}
+
+// ============================================================
+// HANDLERS
+// ============================================================
+
+function handleSignIn(input) {
+  // JI[area][code]/[duty]
+  const m = input.match(/^JI([A-F\*]?)([A-Z0-9]{6,8})\/(AS|SU|GS)/);
+  if (!m) { print('INCOMPLETE SIGN-IN ENTRY - USE JI[CODE]/SU OR JI[CODE]/AS', 'error'); return; }
+  state.signedIn = true;
+  state.agentCode = m[2];
+  const areaChar = m[1] || 'A';
+  if (areaChar !== '*') state.activeArea = areaChar === '' ? 'A' : areaChar;
+  state.agentName = 'AGENT ' + m[2].slice(0,4);
+  state.trainingMode = false;
+  document.getElementById('h-agent').textContent = state.agentCode;
+  document.getElementById('h-system').textContent = 'PRODUCTION';
+  document.getElementById('ind-sys').style.background = 'var(--green)';
+
+  blank();
+  print('SIGN-IN ACCEPTED', 'success');
+  print(`AGENT: ${state.agentCode}   AREA: ${state.activeArea}   OFFICE: ${state.office}`, 'white');
+  print(`SIGN-IN DATE/TIME: ${todayFull()}`, 'dim');
+  blank();
+  print('AMADEUS CENTRAL SYSTEM READY', 'success');
+  print('TYPE HE FOR HELP  |  TYPE AN[DATE][ORIG][DEST] TO START', 'dim');
+  updateTabs();
+  scrollBottom();
+}
+
+function handleTrainingSignIn(input) {
+  const m = input.match(/^JJ([A-Z0-9]{6,8})\/(SU|AS|GS)/);
+  if (!m) { print('INCOMPLETE JJ ENTRY - USE JJ[CODE]/SU', 'error'); return; }
+  state.signedIn = true;
+  state.trainingMode = true;
+  state.agentCode = m[1];
+  document.getElementById('h-agent').textContent = state.agentCode + ' *TRN*';
+  document.getElementById('h-system').textContent = 'TRAINING';
+  blank();
+  print('*TRN* PRACTICE TRAINING SYSTEM SIGN-IN ACCEPTED *TRN*', 'warning');
+  print(`AGENT: ${state.agentCode}   TRAINING MODE ACTIVE`, 'warning');
+  print('ALL TRANSACTIONS IN THIS SESSION ARE SIMULATED - NO REAL BOOKINGS', 'dim');
+  scrollBottom();
+}
+
+function handleSignOut(input) {
+  const all = input === 'JO*';
+  state.signedIn = false;
+  state.agentCode = '';
+  state.agentName = '';
+  document.getElementById('h-agent').textContent = '---';
+  blank();
+  print(all ? 'SIGNED OUT FROM ALL WORK AREAS' : `SIGNED OUT FROM AREA ${state.activeArea}`, 'warning');
+  print('GOODBYE - SESSION TERMINATED', 'dim');
+  scrollBottom();
+}
+
+function handleWorkAreaStatus() {
+  blank();
+  print('WORK AREA STATUS', 'header-line');
+  sep();
+  const areas = ['A','B','C','D','E','F'];
+  areas.forEach(a => {
+    const active = a === state.activeArea;
+    const signed = state.signedIn && active;
+    print(` AREA ${a}: ${signed ? 'SIGNED IN - ' + state.agentCode : 'NOT IN USE'}${active ? ' *ACTIVE*' : ''}`, active ? 'white' : 'dim');
+  });
+  sep();
+  scrollBottom();
+}
+
+function handleAvailability(input) {
+  // AN[date][orig][dest] or AN[orig][dest]
+  const m = input.match(/^(AN|AD|AA|AE|SN|SD|SA|SE|TN|TD|TA|TE)(\d{1,2}[A-Z]{3})?([A-Z]{3})([A-Z]{3})(.*)?/);
+  if (!m) {
+    print('INVALID FORMAT - USE AN[DATE][ORIG][DEST]  E.G.: AN15JUNLIMLAX', 'error');
+    return;
+  }
+  const cmd = m[1];
+  const date = m[2] || todayStr();
+  const orig = m[3];
+  const dest = m[4];
+
+  if (!AIRPORTS[orig] && !AIRPORTS[dest]) {
+    // Still show but with unknown airports
+  }
+
+  // Optional filters
+  const extras = m[5] || '';
+  const alMatch = extras.match(/\/A([A-Z]{2})/);
+  const airlines = alMatch ? [alMatch[1]] : null;
+
+  showAvailability(orig, dest, date, cmd);
+}
+
+function handleNextDay() {
+  if (!state.lastAvail) { print('NO PREVIOUS AVAILABILITY DISPLAYED', 'error'); return; }
+  const d = parseDate(state.lastAvail.date) || now();
+  d.setDate(d.getDate() + 1);
+  state.lastAvail.date = fmtDate(d);
+  showAvailability(state.lastAvail.orig, state.lastAvail.dest, state.lastAvail.date);
+}
+
+function handlePrevDay() {
+  if (!state.lastAvail) { print('NO PREVIOUS AVAILABILITY DISPLAYED', 'error'); return; }
+  const d = parseDate(state.lastAvail.date) || now();
+  d.setDate(d.getDate() - 1);
+  state.lastAvail.date = fmtDate(d);
+  showAvailability(state.lastAvail.orig, state.lastAvail.dest, state.lastAvail.date);
+}
+
+function handleAvailChange(input) {
+  if (!state.lastAvail) { print('NO PREVIOUS AVAILABILITY TO CHANGE', 'error'); return; }
+  // AC[dest] or AC[date] etc.
+  const mDest = input.match(/^AC\/\/([A-Z]{3})$/);
+  const mOrig = input.match(/^AC([A-Z]{3})([A-Z]{3})?$/);
+  if (mDest) {
+    state.lastAvail.dest = mDest[1];
+    showAvailability(state.lastAvail.orig, state.lastAvail.dest, state.lastAvail.date);
+  } else if (mOrig) {
+    state.lastAvail.orig = mOrig[1];
+    if (mOrig[2]) state.lastAvail.dest = mOrig[2];
+    showAvailability(state.lastAvail.orig, state.lastAvail.dest, state.lastAvail.date);
+  } else {
+    print('AVAILABILITY CHANGED', 'success');
+    showAvailability(state.lastAvail.orig, state.lastAvail.dest, state.lastAvail.date);
+  }
+}
+
+function handleMP(input) {
+  print('PREVIOUS SCREEN REDISPLAYED', 'dim');
+  if (state.lastAvail) showAvailability(state.lastAvail.orig, state.lastAvail.dest, state.lastAvail.date);
+}
+
+function handleFlightInfo(input) {
+  const m = input.match(/^DO(\d+)$/);
+  const line = m ? parseInt(m[1]) : 1;
+  if (!state.lastAvail || !state.lastAvail.flights[line-1]) {
+    // Try parsing DO [AIRLINE][FLT]/[DATE]
+    const m2 = input.match(/^DO([A-Z]{2})(\d+)\/(\d{1,2}[A-Z]{3})/);
+    if (m2) {
+      blank();
+      print(`** FLIGHT INFORMATION **   ${m2[1]}${m2[2]}   ${m2[3]}`, 'header-line');
+      sep();
+      print(' STATUS: CONFIRMED OPERATING', 'success');
+      print(` FLIGHT: ${m2[1]}${m2[2]}   DATE: ${m2[3]}`, 'white');
+      print(' EQUIPMENT: AIRBUS A320   CONFIG: C8/Y150', 'white');
+      print(' CODESHARE: OPERATED BY ' + (AIRLINES[m2[1]] || m2[1]), 'white');
+      sep();
+      scrollBottom();
+      return;
+    }
+    print('NO FLIGHT ON LINE ' + line, 'error'); return;
+  }
+  const f = state.lastAvail.flights[line-1];
+  blank();
+  print(`** FLIGHT INFORMATION **   LINE ${line}`, 'header-line');
+  sep();
+  print(` CARRIER  : ${AIRLINES[f.airline] || f.airline} (${f.airline})`, 'white');
+  print(` FLIGHT   : ${f.airline}${f.fn}`, 'white');
+  print(` DATE     : ${state.lastAvail.date}`, 'white');
+  print(` ROUTE    : ${f.orig} - ${f.dest}`, 'white');
+  print(` DEP/ARR  : ${f.dep} / ${f.arr}`, 'white');
+  print(` EQUIPMENT: ${f.equipment}`, 'white');
+  print(` MEALS    : M (MEAL SERVICE)`, 'white');
+  print(` STATUS   : OPERATING AS SCHEDULED`, 'success');
+  sep();
+  scrollBottom();
+}
+
+function handleName(input) {
+  // NM1SMITH/JOHN MR or NM1NAME/FIRST MR (CHD/...) etc.
+  const m = input.match(/^NM(\d)(.+)/);
+  if (!m) { print('INVALID NAME FORMAT - USE NM1LASTNAME/FIRSTNAME TITLE', 'error'); return; }
+  const count = parseInt(m[1]);
+  const namePart = m[2].trim();
+  const pnr = getPNR();
+
+  for (let i = 0; i < count; i++) {
+    const nameObj = { raw: namePart + (count > 1 ? ` (${i+1}/${count})` : ''), type: 'ADT' };
+    if (/CHD/.test(namePart)) nameObj.type = 'CHD';
+    if (/INF/.test(namePart)) nameObj.type = 'INF';
+    pnr.names.push(nameObj);
+  }
+
+  print(`NAME(S) ADDED: ${count} PASSENGER(S)`, 'success');
+  pnr.names.forEach((n, i) => print(` ${i+1}. ${n.raw}`, 'white'));
+  updateSidebar();
+  scrollBottom();
+}
+
+function handleSell(input) {
+  // SS2Y5 or SS QR001 Y 25DEC DOHLHR 2
+  const pnr = getPNR();
+  // From availability
+  const m1 = input.match(/^SS(\d)([A-Z])(\d+)$/);
+  // Direct sell
+  const m2 = input.match(/^SS([A-Z]{2})(\d+)\s([A-Z])\s(\d{1,2}[A-Z]{3})\s([A-Z]{3})([A-Z]{3})(\d*)/);
+
+  if (m1 && state.lastAvail) {
+    const count = parseInt(m1[1]);
+    const cls = m1[2];
+    const line = parseInt(m1[3]) - 1;
+    const f = state.lastAvail.flights[line];
+    if (!f) { print('LINE ' + (line+1) + ' NOT FOUND IN AVAILABILITY', 'error'); return; }
+
+    const seg = {
+      airline: f.airline, flightNum: f.fn, class: cls,
+      date: state.lastAvail.date, orig: f.orig, dest: f.dest,
+      dep: f.dep, arr: f.arr, status: 'HK', count, aircraft: f.equipment,
+    };
+    pnr.segments.push(seg);
+    blank();
+    print('SEGMENT SOLD - HK (HOLDING CONFIRMED)', 'success');
+    print(` ${pnr.segments.length} ${seg.airline}${String(seg.flightNum).padStart(4,' ')} ${cls} ${seg.date} ${seg.orig}${seg.dest} HK${count}  ${seg.dep}-${seg.arr}`, 'white');
+  } else if (m2) {
+    const seg = {
+      airline: m2[1], flightNum: parseInt(m2[2]), class: m2[3],
+      date: m2[4], orig: m2[5], dest: m2[6],
+      dep: '0800', arr: '1200', status: 'HK', count: parseInt(m2[7]||'1'), aircraft: '320',
+    };
+    pnr.segments.push(seg);
+    blank();
+    print('DIRECT SELL - HK (HOLDING CONFIRMED)', 'success');
+    print(` ${pnr.segments.length} ${seg.airline}${String(seg.flightNum).padStart(4,' ')} ${seg.class} ${seg.date} ${seg.orig}${seg.dest} HK${seg.count}  ${seg.dep}-${seg.arr}`, 'white');
+  } else {
+    print('INVALID SELL FORMAT', 'error');
+    print('USE SS[n][CLS][LINE]  E.G.: SS2Y3', 'dim');
+    print('OR DIRECT: SSQR001 Y 15JUN DOHLHR 2', 'dim');
+    scrollBottom(); return;
+  }
+  updateSidebar();
+  scrollBottom();
+}
+
+function handleOpenSeg(input) {
+  const m = input.match(/^SO([A-Z]{2})\s([A-Z])\s(\d{1,2}[A-Z]{3})\s([A-Z]{3})([A-Z]{3})/);
+  if (!m) { print('INVALID OPEN SEGMENT FORMAT - SO [AL] [CLS] [DATE] [ORIG][DEST]', 'error'); return; }
+  const pnr = getPNR();
+  const seg = { airline: m[1], flightNum: 'OPEN', class: m[2], date: m[3], orig: m[4], dest: m[5], dep: '----', arr: '----', status: 'GK', count: 1 };
+  pnr.segments.push(seg);
+  print('OPEN SEGMENT ADDED - GK', 'success');
+  print(` ${pnr.segments.length} ${seg.airline} OPEN  ${seg.class} ${seg.date} ${seg.orig}${seg.dest} GK1`, 'white');
+  updateSidebar(); scrollBottom();
+}
+
+function handleARNK() {
+  const pnr = getPNR();
+  pnr.segments.push({ airline: '  ', flightNum: 'ARNK', class: ' ', date: '', orig: '', dest: '', dep: '', arr: '', status: 'ARNK', count: 0 });
+  print('SURFACE SEGMENT ADDED (ARNK)', 'success');
+  updateSidebar(); scrollBottom();
+}
+
+function handleContact(input) {
+  // AP DOH 12345678 or APE-email
+  const pnr = getPNR();
+  if (/^APE-/.test(input)) {
+    const email = input.slice(4);
+    pnr.emails.push(email);
+    print('EMAIL ADDRESS ADDED: ' + email, 'success');
+  } else {
+    const phone = input.slice(2).trim();
+    pnr.phones.push(phone);
+    print('PHONE NUMBER ADDED: ' + phone, 'success');
+  }
+  updateSidebar(); scrollBottom();
+}
+
+function handleTKOK() {
+  const pnr = getPNR();
+  pnr.ticketing = 'OK - NO TIME LIMIT';
+  print('TICKETING: OK - NO TIME LIMIT', 'success');
+  updateSidebar(); scrollBottom();
+}
+
+function handleTKTL(input) {
+  const tl = input.slice(4).trim();
+  const pnr = getPNR();
+  pnr.ticketing = 'TL ' + (tl || '15JUN/1200');
+  print('TICKETING TIME LIMIT: ' + pnr.ticketing, 'success');
+  updateSidebar(); scrollBottom();
+}
+
+function handleTKXL(input) {
+  const xl = input.slice(4).trim();
+  const pnr = getPNR();
+  pnr.ticketing = 'XL ' + (xl || '15JUN/2359') + ' (AUTO-CANCEL)';
+  print('AUTO CANCEL SET: ' + pnr.ticketing, 'warning');
+  updateSidebar(); scrollBottom();
+}
+
+function handleRF(input) {
+  const pnr = getPNR();
+  pnr.receivedFrom = input.slice(2).trim() || 'PASSENGER';
+  print('RECEIVED FROM: ' + pnr.receivedFrom, 'success');
+  updateSidebar(); scrollBottom();
+}
+
+function checkMandatoryFields() {
+  const pnr = state.currentPNR;
+  const missing = [];
+  if (!pnr || !pnr.names.length) missing.push('NAME FIELD');
+  if (!pnr || !pnr.segments.length) missing.push('AIR SEGMENT');
+  if (!pnr || !pnr.phones.length) missing.push('PHONE/CONTACT');
+  if (!pnr || !pnr.ticketing) missing.push('TICKETING FIELD');
+  if (!pnr || !pnr.receivedFrom) missing.push('RECEIVED FROM');
+  return missing;
+}
+
+function handleET(input) {
+  if (!hasPNR()) { print('NO ACTIVE PNR TO END', 'error'); return; }
+  const missing = checkMandatoryFields();
+  if (missing.length) {
+    print('MANDATORY FIELDS MISSING:', 'error');
+    missing.forEach(m => print(' - ' + m, 'warning'));
+    print('COMPLETE ALL FIELDS BEFORE ENDING TRANSACTION', 'dim');
+    scrollBottom(); return;
+  }
+  const pnr = getPNR();
+  pnr.locator = genPNRCode();
+  state.pnrStore[pnr.locator] = JSON.parse(JSON.stringify(pnr));
+  blank();
+  print('PNR SAVED SUCCESSFULLY', 'success');
+  print(`RECORD LOCATOR: ${pnr.locator}`, 'success');
+  print(`PASSENGERS    : ${pnr.names.length}`, 'white');
+  print(`SEGMENTS      : ${pnr.segments.length}`, 'white');
+  if (input === 'ETK') print('STATUS CODES UPDATED TO HK', 'white');
+  state.currentPNR = null;
+  updateSidebar(); scrollBottom();
+}
+
+function handleER(input) {
+  if (!hasPNR()) { print('NO ACTIVE PNR TO END', 'error'); return; }
+  const missing = checkMandatoryFields();
+  if (missing.length) {
+    print('MANDATORY FIELDS MISSING:', 'error');
+    missing.forEach(m => print(' - ' + m, 'warning'));
+    scrollBottom(); return;
+  }
+  const pnr = getPNR();
+  if (!pnr.locator) pnr.locator = genPNRCode();
+  state.pnrStore[pnr.locator] = JSON.parse(JSON.stringify(pnr));
+  print(`PNR SAVED: ${pnr.locator}`, 'success');
+  blank();
+  displayPNR(pnr);
+}
+
+function handleXI() {
+  if (!hasPNR()) { print('NO ACTIVE PNR', 'error'); return; }
+  state.currentPNR = null;
+  print('PNR IGNORED - ALL CHANGES DISCARDED', 'warning');
+  updateSidebar(); scrollBottom();
+}
+
+function handleRT(input) {
+  // RT, RT/NAME, RTXXXXXX
+  if (input === 'RT') {
+    if (!hasPNR()) { print('NO ACTIVE PNR IN WORK AREA', 'error'); return; }
+    displayPNR(state.currentPNR);
+    return;
+  }
+  const mLoc = input.match(/^RT([A-Z0-9]{6})$/);
+  const mName = input.match(/^RT\/(.+)$/);
+
+  if (mLoc) {
+    const loc = mLoc[1];
+    const pnr = state.pnrStore[loc];
+    if (!pnr) { print('RECORD NOT FOUND: ' + loc, 'error'); return; }
+    state.currentPNR = JSON.parse(JSON.stringify(pnr));
+    displayPNR(state.currentPNR);
+    updateSidebar();
+  } else if (mName) {
+    const name = mName[1].toUpperCase();
+    const found = Object.entries(state.pnrStore).filter(([k,v]) =>
+      v.names.some(n => n.raw.toUpperCase().includes(name))
+    );
+    if (!found.length) { print('NO PNR FOUND FOR: ' + name, 'error'); return; }
+    if (found.length === 1) {
+      state.currentPNR = JSON.parse(JSON.stringify(found[0][1]));
+      displayPNR(state.currentPNR);
+      updateSidebar();
+    } else {
+      print(`${found.length} RECORD(S) FOUND:`, 'header-line');
+      found.forEach(([k,v], i) => print(` ${i+1}. ${k}  ${v.names.map(n=>n.raw).join(' / ')}`, 'white'));
+      print('USE RT[N] TO SELECT', 'dim');
+      scrollBottom();
+    }
+  } else {
+    print('INVALID RT FORMAT', 'error');
+  }
+}
+
+function handleFQD(input) {
+  const m = input.match(/^FQD([A-Z]{3})([A-Z]{3})?(.*)?/);
+  if (!m) { print('INVALID FQD FORMAT - USE FQD[ORIG][DEST]  E.G.: FQDLIMLAX', 'error'); return; }
+  const orig = m[1];
+  const dest = m[2] || 'ANY';
+  const alM = (m[3]||'').match(/\/A([A-Z]{2})/);
+  showFareQuote(orig, dest, alM ? alM[1] : null);
+}
+
+function handleFXP() {
+  const pnr = state.currentPNR;
+  if (!pnr || !pnr.segments.length) { print('NO SEGMENTS TO PRICE', 'error'); return; }
+  const base = 289.00 + pnr.segments.length * 50;
+  const tax = base * 0.18;
+  const total = base + tax;
+  pnr.tst = { base, tax, total };
+
+  blank();
+  print('** FARE CALCULATION / PRICE **', 'header-line');
+  sep();
+  pnr.names.forEach((n, i) => {
+    print(` PAX ${i+1}: ${n.raw}`, 'white');
+    print(`  BASE FARE  : USD ${base.toFixed(2)}`, 'response');
+    print(`  TAXES/FEES : USD ${tax.toFixed(2)}`, 'response');
+    print(`  TOTAL FARE : USD ${total.toFixed(2)}`, 'success');
+  });
+  sep();
+  print(`TOTAL ALL PAXS: USD ${(total * pnr.names.length).toFixed(2)}`, 'success');
+  print('USE FXX TO STORE FARE  |  TTP TO ISSUE TICKET', 'dim');
+  updateSidebar(); scrollBottom();
+}
+
+function handleFXA() {
+  if (!state.lastAvail) { print('DISPLAY AVAILABILITY FIRST', 'error'); return; }
+  blank();
+  print('** LOW FARE SEARCH (BEST BUY) **', 'header-line');
+  print(`ROUTE: ${state.lastAvail.orig}-${state.lastAvail.dest}   DATE: ${state.lastAvail.date}`, 'dim');
+  sep();
+  const fares = [
+    [189.00, 'LA', 'LA705', 'V', state.lastAvail.date],
+    [219.00, 'AA', 'AA906', 'Q', state.lastAvail.date],
+    [249.00, 'CM', 'CM204', 'N', state.lastAvail.date],
+    [279.00, 'AV', 'AV009', 'M', state.lastAvail.date],
+    [319.00, 'DL', 'DL180', 'H', state.lastAvail.date],
+    [389.00, 'UA', 'UA828', 'K', state.lastAvail.date],
+  ];
+  print(' #  FARE      AL   FLIGHT   CLS   DATE         TAX       TOTAL', 'header-line');
+  sep();
+  fares.forEach((f, i) => {
+    const tax = f[0] * 0.18;
+    const total = f[0] + tax;
+    print(` ${i+1}  USD ${f[0].toFixed(2).padStart(7,' ')}  ${f[1]}   ${f[2]}  ${f[3]}     ${f[4]}   ${tax.toFixed(2).padStart(7,' ')}   ${total.toFixed(2).padStart(8,' ')}`, i===0?'success':'response');
+  });
+  sep();
+  print('★ LOWEST FARE IS LINE 1 - SS[n][CLS][LINE] TO SELL', 'success');
+  scrollBottom();
+}
+
+function handleFXX() {
+  if (!state.currentPNR || !state.currentPNR.segments.length) { print('NO SEGMENTS IN PNR', 'error'); return; }
+  handleFXP();
+  print('TST CREATED AND STORED IN PNR', 'success');
+  scrollBottom();
+}
+
+function handleFXB() {
+  print('BEST PRICE DISPLAY...', 'dim');
+  handleFXA();
+}
+
+function handleTQT() {
+  const pnr = state.currentPNR;
+  if (!pnr || !pnr.tst) { print('NO TST IN ACTIVE PNR - USE FXP OR FXX FIRST', 'error'); return; }
+  blank();
+  print('** TRANSITIONAL STORED TICKET (TST) **', 'header-line');
+  sep();
+  print(` TST 01   PAX: ${pnr.names.length}  SEGMENTS: ${pnr.segments.length}`, 'white');
+  print(` BASE FARE : USD ${pnr.tst.base.toFixed(2)}`, 'white');
+  print(` TAX       : USD ${pnr.tst.tax.toFixed(2)}`, 'white');
+  print(` TOTAL     : USD ${pnr.tst.total.toFixed(2)}`, 'success');
+  print(` FARE BASIS: YLOWRT`, 'white');
+  print(` VALID DATES: NOT BEFORE ${todayStr()} / NOT AFTER 31DEC`, 'white');
+  sep();
+  scrollBottom();
+}
+
+function handleFP(input) {
+  const pnr = getPNR();
+  pnr.fp = input.slice(2).trim();
+  print('FORM OF PAYMENT: ' + pnr.fp, 'success');
+  scrollBottom();
+}
+
+function handleFV(input) {
+  print('VALIDATING CARRIER: ' + input.slice(2).trim(), 'success');
+  scrollBottom();
+}
+
+function handleFM(input) {
+  print('COMMISSION SET: ' + input.slice(2).trim(), 'success');
+  scrollBottom();
+}
+
+function handleTTP() {
+  const pnr = state.currentPNR;
+  if (!pnr || !pnr.locator) { print('SAVE PNR FIRST (ET/ER)', 'error'); return; }
+  if (!pnr.tst) { print('NO FARE STORED - USE FXX FIRST', 'error'); return; }
+  blank();
+  const tktNum = '180-' + String(Math.floor(Math.random()*9000000000+1000000000));
+  print('** ELECTRONIC TICKET ISSUED **', 'success');
+  sep();
+  print(` PNR     : ${pnr.locator}`, 'white');
+  print(` TICKET# : ${tktNum}`, 'success');
+  print(` PAX     : ${pnr.names[0]?.raw || 'UNKNOWN'}`, 'white');
+  pnr.segments.forEach(s => print(` SEGMENT : ${s.airline}${s.flightNum} ${s.date} ${s.orig}-${s.dest} ${s.class}`, 'white'));
+  print(` AMOUNT  : USD ${pnr.tst.total.toFixed(2)}`, 'success');
+  print(` STATUS  : ISSUED OK`, 'success');
+  sep();
+  pnr.ticket = tktNum;
+  scrollBottom();
+}
+
+function handleTWD() {
+  const pnr = state.currentPNR;
+  if (!pnr || !pnr.ticket) { print('NO TICKET IN ACTIVE PNR', 'error'); return; }
+  blank();
+  print('** TICKET DISPLAY **', 'header-line');
+  print(` TICKET: ${pnr.ticket}  STATUS: OPEN FOR USE`, 'white');
+  scrollBottom();
+}
+
+function handleTRDC(input) {
+  // TRDC/TK-1234567890
+  const m = input.match(/^TRDC\/TK-(\d+)/);
+  blank();
+  print('** VOID/CANCEL TICKET **', 'header-line');
+  if (m) {
+    print(` TICKET ${m[1]}: VOIDED SUCCESSFULLY`, 'success');
+    print(' STATUS: OK - DOCUMENT(S) CANCELLED', 'success');
+  } else {
+    print(' TRDC REQUIRES: TRDC/TK-[TICKET_NUMBER]', 'error');
+  }
+  scrollBottom();
+}
+
+function handleTRF() {
+  blank();
+  print('** REFUND INITIATION **', 'warning');
+  print(' REFUND PROCESS INITIATED - AGENT REVIEW REQUIRED', 'warning');
+  print(' CONTACT AIRLINE OR BSP FOR FULL REFUND PROCESSING', 'dim');
+  scrollBottom();
+}
+
+function handleTTC(input) {
+  print('MANUAL TST CREATED', 'success');
+  scrollBottom();
+}
+
+function handleTTK(input) {
+  print('TST MODIFIED', 'success');
+  scrollBottom();
+}
+
+function handleHotelAvail(input) {
+  const m = input.match(/^HA(\d{1,2}[A-Z]{3})?([A-Z]{3})?/);
+  const date = (m && m[1]) || todayStr();
+  const city = (m && m[2]) || (state.lastAvail ? state.lastAvail.dest : 'LIM');
+  showHotelAvail(city, date);
+}
+
+function handleHotelSell(input) {
+  const line = parseInt(input.slice(2)) - 1;
+  const h = state.lastHotel && state.lastHotel.hotels[line];
+  if (!h) { print('INVALID HOTEL LINE NUMBER', 'error'); return; }
+  const pnr = getPNR();
+  const hotel = {
+    chain: h.code, name: h.prop, city: state.lastHotel.city,
+    checkin: state.lastHotel.date, checkout: 'OPEN',
+    room: h.room, rate: h.rate, status: 'HK',
+  };
+  pnr.hotels.push(hotel);
+  blank();
+  print('HOTEL SEGMENT SOLD - HK', 'success');
+  print(` HTL ${hotel.chain}  ${hotel.name}`, 'white');
+  print(` CITY: ${hotel.city}   ROOM: ${hotel.room}   RATE: USD ${hotel.rate}/NIGHT`, 'white');
+  updateSidebar(); scrollBottom();
+}
+
+function handleHotelInfo(input) {
+  const line = parseInt(input.slice(2)) - 1;
+  const h = state.lastHotel && state.lastHotel.hotels[line];
+  if (!h) { print('INVALID HOTEL LINE NUMBER', 'error'); return; }
+  blank();
+  print(`** HOTEL INFORMATION: ${h.name} **`, 'header-line');
+  sep();
+  print(` PROPERTY : ${h.prop}`, 'white');
+  print(` CHAIN    : ${h.code} (${h.name})`, 'white');
+  print(` STARS    : ${'★'.repeat(h.stars)}`, 'white');
+  print(` ROOM TYPE: ${h.room}`, 'white');
+  print(` RATE     : USD ${h.rate}/NIGHT`, 'white');
+  print(` AMENITIES: WIFI, POOL, GYM, RESTAURANT, PARKING`, 'white');
+  print(` CHECK-IN : 15:00  CHECK-OUT: 12:00`, 'white');
+  sep(); scrollBottom();
+}
+
+function handleHotelPrice(input) {
+  const line = parseInt(input.slice(2)) - 1;
+  const h = state.lastHotel && state.lastHotel.hotels[line];
+  if (!h) { print('INVALID HOTEL LINE NUMBER', 'error'); return; }
+  blank();
+  print(`** HOTEL PRICING: ${h.prop} **`, 'header-line');
+  sep();
+  const rates = [
+    { room: 'STANDARD ROOM', rate: h.rate },
+    { room: 'SUPERIOR ROOM', rate: h.rate + 40 },
+    { room: 'JUNIOR SUITE', rate: h.rate + 100 },
+    { room: 'EXECUTIVE SUITE', rate: h.rate + 200 },
+  ];
+  print(' #  ROOM TYPE            RATE/NIGHT   TAXES   TOTAL', 'header-line');
+  rates.forEach((r, i) => {
+    const tax = r.rate * 0.18;
+    print(` ${i+1}  ${r.room.padEnd(20,' ')} USD ${r.rate.toFixed(0).padStart(5,' ')}   ${tax.toFixed(0).padStart(5,' ')}   ${(r.rate+tax).toFixed(0).padStart(6,' ')}`, i===0?'white':'response');
+  });
+  sep();
+  print('HP INCLUDES: BREAKFAST, FREE CANCELLATION UP TO 24H PRIOR', 'dim');
+  scrollBottom();
+}
+
+function handleHotelCancel(input) {
+  const pnr = state.currentPNR;
+  if (!pnr || !pnr.hotels.length) { print('NO HOTEL SEGMENT TO CANCEL', 'error'); return; }
+  pnr.hotels.pop();
+  print('HOTEL SEGMENT CANCELLED', 'warning');
+  updateSidebar(); scrollBottom();
+}
+
+function handleCarAvail(input) {
+  const m = input.match(/^CA(\d{1,2}[A-Z]{3})?([A-Z]{3})?/);
+  const date = (m && m[1]) || todayStr();
+  const city = (m && m[2]) || (state.lastAvail ? state.lastAvail.dest : 'LIM');
+  showCarAvail(city, date);
+}
+
+function handleCarSell(input) {
+  const line = parseInt(input.slice(2)) - 1;
+  const c = state.lastCar && state.lastCar.cars[line];
+  if (!c) { print('INVALID CAR LINE NUMBER', 'error'); return; }
+  const pnr = getPNR();
+  const car = {
+    company: c.company, name: c.name, type: c.type,
+    city: state.lastCar.city, pickup: state.lastCar.date,
+    dropoff: 'OPEN', rate: c.rate, status: 'HK',
+  };
+  pnr.cars.push(car);
+  blank();
+  print('CAR SEGMENT SOLD - HK', 'success');
+  print(` CAR ${car.company}  ${car.name}  ${car.type}`, 'white');
+  print(` CITY: ${car.city}   RATE: USD ${car.rate}/DAY`, 'white');
+  updateSidebar(); scrollBottom();
+}
+
+function handleCarInfo(input) {
+  const line = parseInt(input.slice(2)) - 1;
+  const c = state.lastCar && state.lastCar.cars[line];
+  if (!c) { print('INVALID CAR LINE NUMBER', 'error'); return; }
+  blank();
+  print(`** CAR INFORMATION: ${c.name} **`, 'header-line');
+  sep();
+  print(` COMPANY : ${c.name} (${c.company})`, 'white');
+  print(` TYPE    : ${c.type}  (${c.desc})`, 'white');
+  print(` RATE    : USD ${c.rate}/DAY`, 'white');
+  print(` EXTRAS  : UNLIMITED MILEAGE, BASIC CDW INCLUDED`, 'white');
+  print(` FUEL    : FULL-TO-FULL POLICY`, 'white');
+  print(` MIN AGE : 21 YEARS`, 'white');
+  sep(); scrollBottom();
+}
+
+function handleCarCancel(input) {
+  const pnr = state.currentPNR;
+  if (!pnr || !pnr.cars.length) { print('NO CAR SEGMENT TO CANCEL', 'error'); return; }
+  pnr.cars.pop();
+  print('CAR SEGMENT CANCELLED', 'warning');
+  updateSidebar(); scrollBottom();
+}
+
+function handleSeatMap(input) {
+  const m = input.match(/^SM(\d*)$/);
+  const seg = m && m[1] ? parseInt(m[1]) : 1;
+  showSeatMap(seg);
+}
+
+function handleSeat(input) {
+  // ST/R/12A or ST/A/14C/P2
+  const m = input.match(/^ST\/(R|A)\/(\d{1,2}[A-F])(\/P(\d))?/);
+  if (!m) { print('INVALID SEAT FORMAT - USE ST/R/[SEAT]  E.G.: ST/R/14A', 'error'); return; }
+  const type = m[1] === 'R' ? 'REQUESTED' : 'ASSIGNED';
+  const seat = m[2];
+  const pax = m[4] ? parseInt(m[4]) : 1;
+  const pnr = getPNR();
+  pnr.seats.push(`${seat} PAX${pax} (${type})`);
+  print(`SEAT ${seat} ${type} FOR PASSENGER ${pax}`, 'success');
+  updateSidebar(); scrollBottom();
+}
+
+function handleSSR(input) {
+  const pnr = getPNR();
+  const codes = {
+    VGML:'VEGETARIAN MEAL', KSML:'KOSHER MEAL', MOML:'MOSLEM MEAL',
+    HNML:'HINDU MEAL', CHML:'CHILD MEAL', BLND:'BLIND PASSENGER',
+    DEAF:'DEAF PASSENGER', WCHR:'WHEELCHAIR RAMP', WCHC:'WHEELCHAIR CABIN',
+    WCHS:'WHEELCHAIR STAIRS', UMNR:'UNACCOMPANIED MINOR', INFT:'INFANT',
+    DOCS:'PASSPORT/VISA DOCUMENTS', FQTV:'FREQUENT FLYER', CTCM:'MOBILE CONTACT',
+    CTCE:'EMAIL CONTACT',
+  };
+  // normalize
+  const normalized = input.replace(/^SR\s+/, 'SR').toUpperCase();
+  const codeM = normalized.match(/^SR([A-Z]{4})(.*)?/);
+  if (!codeM) { print('INVALID SSR FORMAT', 'error'); return; }
+  const code = codeM[1];
+  const extra = codeM[2] ? codeM[2].trim() : '';
+  const desc = codes[code] || code;
+  pnr.ssrs.push(code + (extra ? ' ' + extra : '') + ' (' + desc + ')');
+  print(`SSR ${code} ADDED - ${desc}`, 'success');
+  updateSidebar(); scrollBottom();
+}
+
+function handleOSI(input) {
+  const pnr = getPNR();
+  const osi = input.slice(2).trim();
+  pnr.osis.push(osi);
+  print('OSI ADDED: ' + osi, 'success');
+  updateSidebar(); scrollBottom();
+}
+
+function handleFFN(input) {
+  // FFN QR-111111111 or FFN QR-111/P2
+  const m = input.match(/^FFN([A-Z]{2})-(\d+)(\/P(\d))?/);
+  if (!m) { print('INVALID FFN FORMAT - USE FFNAL-NUMBER  E.G.: FFNQR-111222333', 'error'); return; }
+  const pnr = getPNR();
+  pnr.ffn.push({ airline: m[1], number: m[2], pax: m[4] || '1' });
+  print(`FREQUENT FLYER ADDED: ${AIRLINES[m[1]]||m[1]} ${m[2]} PAX${m[4]||'1'}`, 'success');
+  scrollBottom();
+}
+
+function handleFFD(input) {
+  const m = input.match(/^FFD([A-Z]{2})-(\d+)/);
+  if (!m) { print('INVALID FFD FORMAT', 'error'); return; }
+  blank();
+  print(`** FREQUENT FLYER DISPLAY **   ${AIRLINES[m[1]]||m[1]}`, 'header-line');
+  sep();
+  print(` CARRIER: ${m[1]}  NUMBER: ${m[2]}`, 'white');
+  print(` STATUS : GOLD MEMBER`, 'white');
+  print(` MILES  : 45,230 ACCRUED  /  2,100 REDEEMABLE`, 'white');
+  print(` TIER   : GOLD THROUGH 31DEC`, 'white');
+  sep(); scrollBottom();
+}
+
+function handleVFFD() {
+  blank();
+  print('** FREQUENT FLYER AGREEMENTS **', 'header-line');
+  sep();
+  const agreements = [['LA','AA','UA','DL','CM','AV','IB','BA']];
+  print(' LATAM AIRLINES (LA) CODESHARE PARTNERS:', 'header-line');
+  print(' AA-AMERICAN  UA-UNITED  DL-DELTA  IB-IBERIA  BA-BRITISH  CM-COPA', 'white');
+  sep(); scrollBottom();
+}
+
+function handleQC() {
+  blank();
+  print('** QUEUE COUNT DISPLAY **   OFFICE: ' + state.office, 'header-line');
+  sep();
+  print(' Q   CATEGORY  COUNT  DESCRIPTION', 'header-line');
+  sep();
+  let total = 0;
+  Object.entries(state.queues).forEach(([q, count]) => {
+    if (count > 0) {
+      total += count;
+      const descs = { 0:'GENERAL', 1:'TICKETING', 2:'SCHEDULE CHANGE', 3:'SERVICE REQUEST', 5:'WAITLIST' };
+      print(` ${String(q).padStart(2,' ')}   ${(descs[q]||'GENERAL').padEnd(10,' ')}     ${count}`, 'white');
+    }
+  });
+  sep();
+  print(` TOTAL MESSAGES: ${total}`, total > 0 ? 'warning' : 'success');
+  scrollBottom();
+}
+
+function handleQD(input) {
+  const m = input.match(/^QD(\d+)?/);
+  const q = m && m[1] ? parseInt(m[1]) : 0;
+  blank();
+  print(`** QUEUE DISPLAY **   Q${q}   OFFICE: ${state.office}`, 'header-line');
+  sep();
+  const count = state.queues[q] || 0;
+  if (!count) { print(' QUEUE EMPTY', 'dim'); sep(); scrollBottom(); return; }
+  print(` ${count} MESSAGE(S) IN QUEUE ${q}:`, 'white');
+  for (let i = 0; i < count; i++) {
+    const pnrs = Object.keys(state.pnrStore);
+    const loc = pnrs[i] || genPNRCode();
+    print(` ${i+1}. PNR: ${loc}  REASON: TICKETING DUE  DATE: ${todayStr()}`, 'response');
+  }
+  sep();
+  print('QE=EXIT QUEUE  QR=REMOVE', 'dim');
+  scrollBottom();
+}
+
+function handleQE() {
+  print('QUEUE EXITED', 'dim'); scrollBottom();
+}
+
+function handleQR() {
+  print('PNR REMOVED FROM QUEUE', 'warning'); scrollBottom();
+}
+
+function handleQP(input) {
+  const pnr = state.currentPNR;
+  if (!pnr || !pnr.locator) { print('NO SAVED PNR TO PLACE IN QUEUE', 'error'); return; }
+  print('PNR ' + pnr.locator + ' PLACED IN QUEUE', 'success'); scrollBottom();
+}
+
+function handleDAN(input) {
+  const query = input.slice(3).replace(/\/.*/,'').trim();
+  blank();
+  print(`** CITY/AIRPORT ENCODE **   QUERY: ${query}`, 'header-line');
+  sep();
+  const found = Object.entries(AIRPORTS).filter(([code, name]) => name.toUpperCase().includes(query) || code.includes(query));
+  if (!found.length) { print(' NO CITY/AIRPORT FOUND FOR: ' + query, 'error'); sep(); scrollBottom(); return; }
+  found.forEach(([code, name], i) => print(` ${i+1}. ${code}  ${name}`, 'white'));
+  sep(); scrollBottom();
+}
+
+function handleDAC(input) {
+  const code = input.slice(3).trim().toUpperCase();
+  blank();
+  print(`** CITY/AIRPORT DECODE **   CODE: ${code}`, 'header-line');
+  sep();
+  const name = AIRPORTS[code];
+  if (name) print(` ${code} = ${name}`, 'success');
+  else print(' CODE NOT FOUND: ' + code, 'error');
+  sep(); scrollBottom();
+}
+
+function handleDNA(input) {
+  const query = input.slice(3).trim().toUpperCase();
+  blank();
+  print(`** AIRLINE DECODE/ENCODE **   ${query}`, 'header-line');
+  sep();
+  // Try as code first
+  if (AIRLINES[query]) { print(` ${query} = ${AIRLINES[query]}`, 'success'); sep(); scrollBottom(); return; }
+  // Try as name
+  const found = Object.entries(AIRLINES).filter(([k,v]) => v.toUpperCase().includes(query) || k === query);
+  if (found.length) found.forEach(([k,v]) => print(` ${k}  ${v}`, 'white'));
+  else print(' NOT FOUND: ' + query, 'error');
+  sep(); scrollBottom();
+}
+
+function handleDNE(input) {
+  const query = input.slice(3).trim().toUpperCase();
+  const equip = { '320':'AIRBUS A320','321':'AIRBUS A321','319':'AIRBUS A319','332':'AIRBUS A330-200','333':'AIRBUS A330-300','350':'AIRBUS A350','380':'AIRBUS A380','738':'BOEING 737-800','739':'BOEING 737-900','744':'BOEING 747-400','763':'BOEING 767-300','772':'BOEING 777-200','77W':'BOEING 777-300ER','788':'BOEING 787-8','789':'BOEING 787-9','E90':'EMBRAER 190','E75':'EMBRAER 175','AT7':'ATR 72' };
+  blank();
+  print(`** EQUIPMENT DECODE/ENCODE **   ${query}`, 'header-line');
+  sep();
+  if (equip[query]) print(` ${query} = ${equip[query]}`, 'success');
+  else {
+    const found = Object.entries(equip).filter(([k,v]) => v.toUpperCase().includes(query));
+    if (found.length) found.forEach(([k,v]) => print(` ${k}  ${v}`, 'white'));
+    else print(' NOT FOUND: ' + query, 'error');
+  }
+  sep(); scrollBottom();
+}
+
+function handleDNC(input) {
+  const query = input.slice(3).trim().toUpperCase();
+  blank(); print(`** CAR COMPANY DECODE/ENCODE **   ${query}`, 'header-line'); sep();
+  const found = CARS.filter(c => c.company === query || c.name.toUpperCase().includes(query));
+  if (found.length) found.forEach(c => print(` ${c.company}  ${c.name}`, 'white'));
+  else print(' NOT FOUND: ' + query, 'error');
+  sep(); scrollBottom();
+}
+
+function handleDNH(input) {
+  const query = input.slice(3).trim().toUpperCase();
+  blank(); print(`** HOTEL CHAIN DECODE/ENCODE **   ${query}`, 'header-line'); sep();
+  const found = HOTELS.filter(h => h.code === query || h.name.toUpperCase().includes(query));
+  if (found.length) found.forEach(h => print(` ${h.code}  ${h.name}`, 'white'));
+  else print(' NOT FOUND: ' + query, 'error');
+  sep(); scrollBottom();
+}
+
+function handleDC(input) {
+  const query = input.slice(2).trim().toUpperCase();
+  const countries = { PE:'PERU',US:'UNITED STATES',GB:'UNITED KINGDOM',DE:'GERMANY',FR:'FRANCE',ES:'SPAIN',BR:'BRAZIL',AR:'ARGENTINA',CO:'COLOMBIA',CL:'CHILE',MX:'MEXICO',EC:'ECUADOR',BO:'BOLIVIA',UY:'URUGUAY',QA:'QATAR',AE:'UNITED ARAB EMIRATES',JP:'JAPAN',CN:'CHINA',AU:'AUSTRALIA' };
+  blank(); print(`** COUNTRY DECODE/ENCODE **   ${query}`, 'header-line'); sep();
+  if (countries[query]) print(` ${query} = ${countries[query]}`, 'success');
+  else {
+    const found = Object.entries(countries).filter(([k,v]) => v.includes(query));
+    if (found.length) found.forEach(([k,v]) => print(` ${k}  ${v}`, 'white'));
+    else print(' NOT FOUND: ' + query, 'error');
+  }
+  sep(); scrollBottom();
+}
+
+function handleDNS(input) {
+  const query = input.slice(3).trim().toUpperCase();
+  const states = { USCA:'CALIFORNIA',USTX:'TEXAS',USFL:'FLORIDA',USNY:'NEW YORK',USIL:'ILLINOIS' };
+  blank(); print(`** STATE/PROVINCE DECODE/ENCODE **   ${query}`, 'header-line'); sep();
+  if (states[query]) print(` ${query} = ${states[query]}`, 'success');
+  else {
+    const found = Object.entries(states).filter(([k,v]) => v.includes(query));
+    if (found.length) found.forEach(([k,v]) => print(` ${k}  ${v}`, 'white'));
+    else print(' NOT FOUND: ' + query, 'error');
+  }
+  sep(); scrollBottom();
+}
+
+function handleGG(input) {
+  const sub = input.slice(2).trim().toUpperCase();
+  blank();
+  print(`** AMADEUS INFORMATION SYSTEM **   ${sub || 'INDEX'}`, 'header-line');
+  sep();
+  if (sub === 'AIS' || sub === '' || sub === 'INDEX') {
+    print(' AMADEUS INFORMATION SYSTEM - AVAILABLE SUBJECTS:', 'header-line');
+    print(' AIR    - Airline information         (GGAIR [CODE])', 'white');
+    print(' HTL    - Hotel chain information     (GGHTL [CODE])', 'white');
+    print(' CAR    - Car rental information      (GGCAR [CODE])', 'white');
+    print(' COU    - Country information         (GGCOU [CODE])', 'white');
+    print(' APT    - Airport information         (GGAPT [CODE])', 'white');
+    print(' WEA    - Weather information         (GGWEA [CITY])', 'white');
+    print(' CODE   - Code reference pages        (GGCODE)', 'white');
+    print(' NEWS   - Latest Amadeus news         (GGNEWS)', 'white');
+  } else if (sub.startsWith('AIR')) {
+    const al = sub.slice(3).trim();
+    if (al && AIRLINES[al]) {
+      print(` AIRLINE: ${AIRLINES[al]} (${al})`, 'white');
+      print(` IATA: ${al}  ICAO: ${al}X  ALLIANCE: ONEWORLD/SKYTEAM/STAR`, 'white');
+      print(` E-TICKET: YES  BAGGAGE POLICY: 23KG FREE`, 'white');
+    } else {
+      print(' AIRLINE INDEX - USE GGAIR [CODE]  E.G.: GGAIRLA', 'dim');
+      Object.entries(AIRLINES).forEach(([k,v]) => print(` ${k}  ${v}`, 'white'));
+    }
+  } else if (sub.startsWith('APT')) {
+    const apt = sub.slice(3).trim();
+    const name = AIRPORTS[apt] || 'NOT FOUND';
+    print(` AIRPORT: ${apt}   ${name}`, 'white');
+    print(` TERMINAL: T1-DOMESTIC  T2-INTERNATIONAL`, 'white');
+    print(` SERVICES: RESTAURANTS, DUTY FREE, WIFI, TAXI, METRO`, 'white');
+  } else if (sub.startsWith('WEA')) {
+    const city = sub.slice(3).trim() || 'LIM';
+    const temps = { LIM:'18-22°C PARTLY CLOUDY', MIA:'26-32°C SUNNY', LHR:'8-14°C CLOUDY', CDG:'10-16°C CLOUDY', LAX:'18-26°C SUNNY' };
+    print(` WEATHER: ${AIRPORTS[city]||city}`, 'header-line');
+    print(` CURRENT: ${temps[city] || '20-25°C FAIR'}`, 'white');
+    print(` FORECAST: SIMILAR CONDITIONS NEXT 3 DAYS`, 'dim');
+  } else if (sub === 'NEWS' || sub === '1ANEWS') {
+    print(' AMADEUS PRODUCT NEWS:', 'header-line');
+    print(` > NEW DYNAMIC AIR ANCILLARIES NOW AVAILABLE`, 'white');
+    print(` > ENHANCED NDC CONTENT FOR LATAM AND AMERICAN AIRLINES`, 'white');
+    print(` > TIMATIC UPDATED WITH NEW VISA REQUIREMENTS FOR ${todayStr()}`, 'white');
+  } else {
+    print(` INFORMATION RETRIEVED FOR: ${sub}`, 'dim');
+    print(' REFER TO AMADEUS SERVICE HUB FOR COMPLETE INFORMATION', 'white');
+  }
+  sep(); scrollBottom();
+}
+
+function handleHE(input) {
+  const topic = input.slice(2).trim().toUpperCase() || 'INDEX';
+  blank();
+  print(`** ONLINE HELP **   TOPIC: ${topic}`, 'header-line');
+  sep();
+  const helps = {
+    '': 'AMADEUS HELP SYSTEM - TYPE HE [TOPIC] FOR SPECIFIC HELP\n TOPICS: AN FQD SS NM AP TK RF ET RT TTP SSR HOTEL CAR SEAT QUEUE',
+    'AN': 'AVAILABILITY: AN[DATE][ORIG][DEST][/FILTERS]\n E.G.: AN15JUNLIMLAX\n FILTERS: /A[AL]=CARRIER  /C[CLS]=CLASS  /X[CITY]=VIA  /B[N]=SEATS\n         /FD=DIRECT  /FN=NON-STOP  /FC=CHARTER',
+    'FQD': 'FARE QUOTE DISPLAY: FQD[ORIG][DEST][/AL[CODE]]\n E.G.: FQDLIMLAX  OR  FQDLIMLAX/ALA\n USE FXP TO PRICE PNR  |  FXA FOR LOW FARE SEARCH',
+    'SS': 'SELL SEGMENT: SS[N][CLASS][LINE]\n E.G.: SS2Y3 = 2 SEATS CLASS Y LINE 3\n DIRECT: SS[AL][FLT] [CLS] [DATE] [ORIG][DEST] [N]',
+    'NM': 'NAME FIELD: NM[N][LAST]/[FIRST] [TITLE]\n E.G.: NM1GARCIA/MARIA MRS\n CHILD: NM1GARCIA/PEDRO MASTER(CHD/01JAN15)\n INFANT: NM1GARCIA/MARIA MRS(INF/GARCIA/JUAN/01JAN23)',
+    'SSR': 'SPECIAL SERVICE REQUEST:\n SR [CODE] [AIRLINE]-[TEXT]\n MEAL CODES: VGML KSML MOML HNML CHML BLND DEAF WCHR WCHS WCHC\n SR DOCS [AL]-P-[COUNTRY]-[PASSPORT]-[NAT]-[DOB]-[SEX]-[EXP]-[NAME]',
+    'TTP': 'TICKET PRINT: TTP [OPTIONS]\n REQUIRES: SAVED PNR + TST (FXX) + FORM OF PAYMENT (FP)\n TTP/T[N]=SPECIFIC TST  TTP/P[N]=SPECIFIC PAX',
+    'QUEUE': 'QUEUE COMMANDS:\n QC=COUNT  QD[N]=DISPLAY  QE=EXIT  QR=REMOVE  QP[Q/[C]]=PLACE IN Q',
+    'ET': 'END TRANSACTION:\n ET = END & CLOSE  ER = END & REDISPLAY\n ETK = END + UPDATE STATUS  XI = IGNORE (CANCEL CHANGES)',
+  };
+  const help = helps[topic] || helps[''];
+  help.split('\n').forEach(line => print(' ' + line, 'white'));
+  sep();
+  print('FOR FULL DOCUMENTATION: AMADEUS SERVICE HUB - SERVICEHUB.AMADEUS.COM', 'dim');
+  scrollBottom();
+}
+
+function handleDD(input) {
+  const m = input.match(/^DD\s([A-Z]{3})(.+)?/);
+  blank();
+  if (m) {
+    print(`** DATE/TIME DISPLAY **   CITY: ${m[1]}`, 'header-line');
+    sep();
+    const d = now();
+    print(` LOCAL TIME ${m[1]}: ${fmtDate(d)} ${fmtTime(d)}`, 'white');
+    print(` GMT OFFSET : UTC-5 (VARIES BY DST)`, 'white');
+  } else {
+    print('** SYSTEM DATE/TIME **', 'header-line');
+    sep();
+    print(` SYSTEM DATE/TIME: ${todayFull()}`, 'white');
+    print(` UTC/GMT TIME    : ${fmtTime(now())} UTC`, 'white');
+    print(` AMADEUS TIME    : ${fmtDate(now())} ${fmtTime(now())}`, 'white');
+  }
+  sep(); scrollBottom();
+}
+
+function handleDM(input) {
+  blank(); print('** MINIMUM CONNECTING TIME **', 'header-line'); sep();
+  print(' MCT DEPENDS ON AIRPORT, CARRIERS, AND TERMINAL', 'white');
+  print(' TYPICAL VALUES: 30-90 MINUTES DOMESTIC  /  60-120 MINUTES INTERNATIONAL', 'white');
+  sep(); scrollBottom();
+}
+
+function handleGD() {
+  blank(); print('** OFFICE BRIEFING PAGE **   ' + state.office, 'header-line'); sep();
+  print(' OFFICE DAILY BRIEFING:', 'white');
+  print(` DATE: ${todayFull()}`, 'white');
+  print(' > TICKETING DEADLINE FOR GROUP XYZ: TODAY 17:00', 'warning');
+  print(' > NEW BAGGAGE FEES EFFECTIVE 01JUL - SEE GGAIRYY', 'white');
+  print(' > SYSTEM MAINTENANCE: SATURDAY 02:00-04:00 UTC', 'white');
+  sep(); scrollBottom();
+}
+
+function handleGN(input) {
+  blank(); print('** AIS UPDATE SUMMARY **   ' + todayStr(), 'header-line'); sep();
+  print(' RECENT UPDATES TO AMADEUS INFORMATION SYSTEM:', 'header-line');
+  print(` ${todayStr()} - TIMATIC VISA REQUIREMENTS UPDATED FOR 14 COUNTRIES`, 'white');
+  print(` ${todayStr()} - LATAM AIRLINES BAGGAGE POLICY REVISED`, 'white');
+  print(` ${todayStr()} - NEW AIRPORT INFORMATION FOR CUZ (CUSCO)`, 'white');
+  sep(); scrollBottom();
+}
+
+function handleRM(input) {
+  const pnr = getPNR();
+  const text = input.slice(2).trim();
+  if (!text) { print('ENTER REMARK TEXT AFTER RM', 'error'); return; }
+  pnr.remarks.push(text);
+  print('GENERAL REMARK ADDED', 'success');
+  scrollBottom();
+}
+
+function handleRIR(input) {
+  const pnr = getPNR();
+  const text = input.slice(3).trim();
+  pnr.remarks.push('ITN: ' + text);
+  print('ITINERARY REMARK ADDED', 'success');
+  scrollBottom();
+}
+
+function handleXE(input) {
+  const m = input.match(/^XE(\d+)/);
+  if (!m) { print('SPECIFY ELEMENT NUMBER: XE[N]', 'error'); return; }
+  const pnr = state.currentPNR;
+  if (!pnr) { print('NO ACTIVE PNR', 'error'); return; }
+  const n = parseInt(m[1]) - 1;
+  if (n >= 0 && n < pnr.segments.length) {
+    const seg = pnr.segments.splice(n, 1)[0];
+    print(`SEGMENT ${n+1} CANCELLED: ${seg.airline}${seg.flightNum} ${seg.orig}-${seg.dest}`, 'warning');
+  } else {
+    print('ELEMENT ' + (n+1) + ' NOT FOUND', 'error');
+  }
+  updateSidebar(); scrollBottom();
+}
+
+function handleTGBD(input) {
+  const m = input.match(/^TGBD-([A-Z]{2})/);
+  const country = m ? m[1] : 'PE';
+  blank(); print(`** BSP PARTICIPATING CARRIERS **   COUNTRY: ${country}`, 'header-line'); sep();
+  Object.entries(AIRLINES).slice(0,10).forEach(([k,v]) => print(` ${k}  ${v}`, 'white'));
+  sep(); scrollBottom();
+}
+
+function handleTG(input) {
+  blank(); print('** IATA/BSP INFORMATION **', 'header-line'); sep();
+  print(' USE TGBD-[COUNTRY] FOR BSP CARRIER LIST', 'white');
+  print(' USE TGETD-[COUNTRY] FOR E-TICKETING PARTICIPANTS', 'white');
+  sep(); scrollBottom();
+}
+
+// ============================================================
+// WORK AREAS
+// ============================================================
+function switchArea(area) {
+  state.areas[state.activeArea] = screen.innerHTML;
+  state.activeArea = area;
+  screen.innerHTML = state.areas[area] || '';
+  document.querySelectorAll('.work-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-'+area)?.classList.add('active');
+  document.getElementById('sb-left').innerHTML = `AREA ${area} &nbsp;|&nbsp; OFFICE: ${state.office} &nbsp;|&nbsp; <span id="sb-pnr">${state.currentPNR?.locator ? 'PNR: '+state.currentPNR.locator : 'NO ACTIVE PNR'}</span>`;
+  scrollBottom();
+}
+
+function updateTabs() {
+  document.querySelectorAll('.work-tab').forEach(t => {
+    const area = t.getAttribute('onclick')?.match(/'([A-F])'/)?.[1];
+    if (area === state.activeArea) t.classList.add('active');
+    else t.classList.remove('active');
+  });
+}
+
+// ============================================================
+// AUTOCOMPLETE
+// ============================================================
+function updateAutocomplete(val) {
+  const acEl = document.getElementById('autocomplete');
+  const upper = val.toUpperCase();
+  if (!upper || upper.length < 2) { acEl.style.display = 'none'; state.acMatches = []; return; }
+
+  state.acMatches = COMMANDS.filter(c => c.cmd.startsWith(upper) && c.cmd !== upper).slice(0, 12);
+  if (!state.acMatches.length) { acEl.style.display = 'none'; return; }
+
+  acEl.innerHTML = state.acMatches.map((c, i) =>
+    `<div class="ac-item" onclick="selectAC(${i})"><span class="ac-cmd">${c.cmd}</span><span class="ac-desc">${c.desc}</span></div>`
+  ).join('');
+  acEl.style.display = 'block';
+  state.acIndex = -1;
+}
+
+function selectAC(i) {
+  const m = state.acMatches[i];
+  if (!m) return;
+  document.getElementById('cmd-input').value = m.cmd;
+  document.getElementById('autocomplete').style.display = 'none';
+  document.getElementById('cmd-input').focus();
+}
+
+// ============================================================
+// HISTORY
+// ============================================================
+function updateHistoryList() {
+  const el = document.getElementById('history-list');
+  document.getElementById('hist-count').textContent = state.cmdHistory.length;
+  el.innerHTML = state.cmdHistory.slice(0, 10).map((c, i) =>
+    `<div style="padding:1px 0;cursor:pointer;color:var(--text-dim)" onclick="insertCmd('${c.replace(/'/g,"\\'")}')">· ${c}</div>`
+  ).join('');
+}
+
+// ============================================================
+// INSERT CMD
+// ============================================================
+function insertCmd(cmd) {
+  const inp = document.getElementById('cmd-input');
+  inp.value = cmd;
+  inp.focus();
+}
+
+// ============================================================
+// CLOCK / STATUS
+// ============================================================
+function updateClock() {
+  const d = now();
+  const t = fmtTime(d) + ':' + String(d.getSeconds()).padStart(2,'0') + ' UTC';
+  document.getElementById('sb-time').textContent = t;
+  document.getElementById('h-date').textContent = fmtDate(d);
+}
+
+// ============================================================
+// WELCOME SCREEN
+// ============================================================
+function printWelcome() {
+  printLines([
+    ['', 'dim'],
+    ['╔══════════════════════════════════════════════════════════════════════════════╗', 'separator'],
+    ['║          AMADEUS CENTRAL SYSTEM — PROFESSIONAL GDS TERMINAL SIMULATOR       ║', 'header-line'],
+    ['║                    Version 24.3.1  —  All Commands Enabled                  ║', 'dim'],
+    ['╚══════════════════════════════════════════════════════════════════════════════╝', 'separator'],
+    ['', 'dim'],
+    ['  SIGN IN TO BEGIN:  JI[AGENTCODE]/SU  (e.g.: JI0000AA/SU)', 'white'],
+    ['  TRAINING MODE  :  JJ[AGENTCODE]/SU  (e.g.: JJ0000AA/SU)', 'dim'],
+    ['', 'dim'],
+    ['  AVAILABLE COMMAND CATEGORIES:', 'header-line'],
+    ['  ► AVAILABILITY    AN / SN / TN     ► FARES        FQD / FXP / FXA / FXX', 'response'],
+    ['  ► PNR BUILD       NM / SS / AP     ► HOTEL        HA / HS / HI / HP', 'response'],
+    ['  ► TICKETING       TTP / TRDC / TRF ► CAR RENTAL   CA / CS / CI', 'response'],
+    ['  ► SEATS           SM / ST          ► SSR / OSI    SR / OS', 'response'],
+    ['  ► QUEUES          QC / QD / QE     ► DECODE       DAN / DAC / DNA', 'response'],
+    ['  ► RETRIEVE PNR    RT               ► INFORMATION  GG / HE / DD', 'response'],
+    ['', 'dim'],
+    ['  TYPE  HE [COMMAND]  FOR DETAILED HELP  |  E.G.:  HE AN', 'dim'],
+    ['  CLICK ANY COMMAND IN THE SIDE PANEL TO INSERT IT.', 'dim'],
+    ['', 'dim'],
+    ['──────────────────────────────────────────────────────────────────────────────', 'separator'],
+  ]);
+  scrollBottom();
+}
+
+// ============================================================
+// INPUT HANDLING
+// ============================================================
+const input = document.getElementById('cmd-input');
+
+input.addEventListener('keydown', function(e) {
+  const acEl = document.getElementById('autocomplete');
+
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const val = this.value;
+    this.value = '';
+    acEl.style.display = 'none';
+    if (val.trim()) processCommand(val);
+    return;
+  }
+
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (acEl.style.display === 'block') {
+      state.acIndex = Math.max(0, state.acIndex - 1);
+      acEl.querySelectorAll('.ac-item').forEach((el, i) => el.classList.toggle('selected', i === state.acIndex));
+      if (state.acMatches[state.acIndex]) this.value = state.acMatches[state.acIndex].cmd;
+    } else {
+      state.histIndex = Math.min(state.cmdHistory.length - 1, state.histIndex + 1);
+      if (state.cmdHistory[state.histIndex]) this.value = state.cmdHistory[state.histIndex];
+    }
+    return;
+  }
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (acEl.style.display === 'block') {
+      state.acIndex = Math.min(state.acMatches.length - 1, state.acIndex + 1);
+      acEl.querySelectorAll('.ac-item').forEach((el, i) => el.classList.toggle('selected', i === state.acIndex));
+      if (state.acMatches[state.acIndex]) this.value = state.acMatches[state.acIndex].cmd;
+    } else {
+      state.histIndex = Math.max(-1, state.histIndex - 1);
+      this.value = state.histIndex >= 0 ? state.cmdHistory[state.histIndex] : '';
+    }
+    return;
+  }
+
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    if (state.acMatches.length) selectAC(0);
+    return;
+  }
+
+  if (e.key === 'Escape') {
+    acEl.style.display = 'none';
+    this.value = '';
+    return;
+  }
+});
+
+input.addEventListener('input', function() {
+  this.value = this.value.toUpperCase();
+  updateAutocomplete(this.value);
+});
+
+// Always focus input
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'F5' && document.activeElement !== input) input.focus();
+});
+document.getElementById('screen').addEventListener('click', () => input.focus());
+
+// ============================================================
+// INIT
+// ============================================================
+setInterval(updateClock, 1000);
+updateClock();
+printWelcome();
+</script>
+
+</body>
+</html>
